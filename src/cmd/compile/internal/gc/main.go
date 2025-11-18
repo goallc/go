@@ -320,7 +320,9 @@ func Main(archInit func(*ssagen.ArchInfo)) {
 	dumpexport()
 
 	reflectdata.WriteBasicTypes()
-
+	if base.Flag.EnableLLVM {
+		ssa.InitModule(types.LocalPkg)
+	}
 	// Compile top-level declarations.
 	//
 	// There are cyclic dependencies between all of these phases, so we
