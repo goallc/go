@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -158,7 +159,22 @@ func buildExportID(buildID string) string {
 // build setups agree on details like $GOROOT and file name paths, but at least the
 // tool IDs do not make it impossible.)
 func (b *Builder) toolID(name string) string {
-	return b.toolIDCache.Do(name, func() string {
+	return b.toolIDWithArgs(name, name, nil)
+}
+
+// compileToolID returns the compiler identity for gcflags. llvmtoolexec uses
+// -enablellvm as the single source of truth for selecting LLVM compilation,
+// so its version probe must carry that flag too. Other compiler invocations
+// retain the standard tool ID and do not depend on the external backend.
+func (b *Builder) compileToolID(gcflags []string) string {
+	if len(cfg.BuildToolexec) == 0 || !boolToolFlag(gcflags, "-enablellvm") {
+		return b.toolID("compile")
+	}
+	return b.toolIDWithArgs("compile", "compile\x00enablellvm", []string{"-enablellvm"})
+}
+
+func (b *Builder) toolIDWithArgs(name, key string, args []string) string {
+	return b.toolIDCache.Do(key, func() string {
 		path := base.Tool(name)
 		desc := "go tool " + name
 
@@ -170,7 +186,7 @@ func (b *Builder) toolID(name string) string {
 			desc = VetTool
 		}
 
-		cmdline := str.StringList(cfg.BuildToolexec, path, "-V=full")
+		cmdline := str.StringList(cfg.BuildToolexec, path, args, "-V=full")
 		cmd := exec.Command(cmdline[0], cmdline[1:]...)
 		var stdout, stderr strings.Builder
 		cmd.Stdout = &stdout
@@ -197,22 +213,23 @@ func (b *Builder) toolID(name string) string {
 	})
 }
 
-// gccToolID returns the unique ID to use for a C, C++, or Fortran compiler
-// driven by cgo. Those compilers are not otherwise invoked under -toolexec, so
-// their version probe is not run under -toolexec either (see
-// go.dev/issue/64580).
-func (b *Builder) gccToolID(name, language string) (id, exe string, err error) {
-	return b.gccToolIDPrefix(name, language, nil)
+func boolToolFlag(args []string, name string) bool {
+	enabled := false
+	for _, arg := range args {
+		switch {
+		case arg == name:
+			enabled = true
+		case strings.HasPrefix(arg, name+"="):
+			value, err := strconv.ParseBool(strings.TrimPrefix(arg, name+"="))
+			if err == nil {
+				enabled = value
+			}
+		}
+	}
+	return enabled
 }
 
-// gccgoToolID returns the unique ID to use for the gccgo compiler. gccgo is a
-// Go toolchain compiler, treated like cmd/compile, so its version probe is run
-// under cfg.BuildToolexec.
-func (b *Builder) gccgoToolID(name, language string) (id, exe string, err error) {
-	return b.gccToolIDPrefix(name, language, cfg.BuildToolexec)
-}
-
-// gccToolIDPrefix returns the unique ID to use for a tool that is invoked
+// gccToolID returns the unique ID to use for a tool that is invoked
 // by the GCC driver. This is used particularly for gccgo, but this can also
 // be used for gcc, g++, gfortran, etc.; those tools all use the GCC
 // driver under different names. The approach used here should also
