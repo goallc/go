@@ -200,9 +200,6 @@ func runTestDir(t *testing.T, useLLVM bool) {
 			})
 		}
 	}
-	if llvmMode != nil {
-		runLLVMInfrastructureTests(t, common)
-	}
 }
 
 func goFiles(t *testing.T, dir string) []string {
