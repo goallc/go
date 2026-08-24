@@ -22,7 +22,8 @@ func BenchmarkLookupFieldOrMethod(b *testing.B) {
 	// Choose an arbitrary, large package.
 	path := filepath.Join(runtime.GOROOT(), "src", "net", "http")
 
-	files, err := pkgFiles(testFSet, path)
+	fset := token.NewFileSet()
+	files, err := pkgFiles(b, fset, path)
 	if err != nil {
 		b.Fatal(err)
 	}
