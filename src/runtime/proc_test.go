@@ -456,76 +456,24 @@ func TestPingPongHog(t *testing.T) {
 	}
 
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	done := make(chan bool)
+	hogChan, lightChan := make(chan bool), make(chan bool)
+	var hogCount, lightCount atomic.Int64
 
-	// Run two pairs of ping-ponging goroutines on a single P: a "hog" pair
-	// that does heavy work per handoff, and a "light" pair that does light
-	// work per handoff.
-	//
-	// Because each pair hands off the P directly to its buddy
-	// (inheriting the remainder of its time slice),
-	// the light pair should execute many consecutive handoffs
-	// before sysmon preempts it back to the hog pair.
-	const (
-		wantLightRuns  = 3
-		minLightStreak = 20
-	)
-
-	type state struct {
-		id        int32
-		streak    int
-		maxStreak int
-		iters     int
-		count     int
-		wakec     chan struct{}
-	}
-	hog := &state{
-		id:    1,
-		iters: 1e6,
-		wakec: make(chan struct{}),
-	}
-	const lightID = 2
-	light := &state{
-		id:    lightID,
-		iters: 1e3,
-		wakec: make(chan struct{}),
-	}
-
-	var (
-		done      = make(chan struct{}) // closed by a hog
-		lightRuns int                   // only written by a hog
-		lastPair  atomic.Int32
-		wg        sync.WaitGroup
-	)
-
-	run := func(st *state) {
+	run := func(limit int, counter *atomic.Int64, wake chan bool) {
 		for {
 			select {
 			case <-done:
 				return
-			case <-st.wakec:
-				last := lastPair.Swap(st.id)
-				if last == st.id {
-					st.streak++
-					st.maxStreak = max(st.maxStreak, st.streak)
-				} else {
-					if last == lightID {
-						// Stop running after the light goroutines have had
-						// several chances at running.
-						lightRuns++
-						if lightRuns >= wantLightRuns {
-							close(done)
-							return
-						}
-					}
-					st.streak = 0
-				}
-				for range st.iters {
-					st.count++
-				}
-				select {
-				case st.wakec <- struct{}{}:
-				case <-done:
-					return
+
+			case <-wake:
+				// Keep every iteration observable to the compiler. Otherwise,
+				// an optimizing compiler can replace this loop with a single
+				// addition, eliminating the CPU-bound work this test relies on.
+				// Atomic adds don't explicitly yield, so progress still requires
+				// preemption.
+				for i := 0; i < limit; i++ {
+					counter.Add(1)
 				}
 			}
 		}
@@ -544,9 +492,24 @@ func TestPingPongHog(t *testing.T) {
 	light.wakec <- struct{}{}
 	wg.Wait()
 
-	if light.maxStreak < minLightStreak {
-		t.Fatalf("max consecutive light handoffs = %d, want >= %d (lightruns=%d, hogCount=%d, lightCount=%d)",
-			light.maxStreak, minLightStreak, lightRuns, hog.count, light.count)
+	// Start goroutine pairs and wait for a few preemption rounds.
+	hogChan <- true
+	lightChan <- true
+	time.Sleep(100 * time.Millisecond)
+	close(done)
+	<-hogChan
+	<-lightChan
+	hog, light := hogCount.Load(), lightCount.Load()
+
+	// Check that hogCount and lightCount are within a factor of
+	// 20, which indicates that both pairs of goroutines handed off
+	// the P within a time-slice to their buddy. We can use a
+	// fairly large factor here to make this robust: if the
+	// scheduler isn't working right, the gap should be ~1000X
+	// (was 5, increased to 20, see issue 52207).
+	const factor = 20
+	if hog/factor > light || light/factor > hog {
+		t.Fatalf("want hogCount/lightCount in [%v, %v]; got %d/%d = %g", 1.0/factor, factor, hog, light, float64(hog)/float64(light))
 	}
 }
 
