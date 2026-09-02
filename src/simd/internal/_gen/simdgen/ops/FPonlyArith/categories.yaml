@@ -2,6 +2,7 @@
 # Constrained to float elements: the integer Div in IntOnlyArith documents the
 # division-by-zero and overflow semantics of SDIV/UDIV.
 - go: Div
+  llvmLowering: div
   commutative: false
   out:
   - base: float
