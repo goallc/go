@@ -173,26 +173,32 @@
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a grouped permutation of vector x using indices:
 - go: permuteScalars
+  llvmLowering: permute-32-128
   commutative: false
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a permutation of vector x using constant indices:
 - go: permuteScalarsGrouped
+  llvmLowering: permute-32-128
   commutative: false
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a grouped permutation of vector x using constant indices:
 - go: permuteScalarsLo
+  llvmLowering: permute-low-16-128
   commutative: false
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a permutation of vector x using constant indices:
 - go: permuteScalarsLoGrouped
+  llvmLowering: permute-low-16-128
   commutative: false
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a grouped permutation of vector x using constant indices:
 - go: permuteScalarsHi
+  llvmLowering: permute-high-16-128
   commutative: false
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a permutation of vector x using constant indices:
 - go: permuteScalarsHiGrouped
+  llvmLowering: permute-high-16-128
   commutative: false
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a grouped permutation of vector x using constant indices:
@@ -218,6 +224,7 @@
     // NAME interleaves the elements of the low half of each 128-bit subvector of x and y.
 
 - go: concatSelectedConstant
+  llvmLowering: concat-select-128
   commutative: false
   out:
     - elemBits: 32
@@ -229,6 +236,7 @@
     // {2, 0, 5, 7} (don't forget that the binary constant is written big-endian).
 
 - go: concatSelectedConstant
+  llvmLowering: concat-select-128
   commutative: false
   out:
     - elemBits: 64
@@ -241,6 +249,7 @@
     // selecting from y, is 1, and selects 7.
 
 - go: concatSelectedConstantGrouped
+  llvmLowering: concat-select-128
   commutative: false
   out:
     - elemBits: 32
@@ -256,6 +265,7 @@
     // (don't forget that the binary constant is written big-endian).
 
 - go: concatSelectedConstantGrouped
+  llvmLowering: concat-select-128
   commutative: false
   out:
     - elemBits: 64
@@ -276,6 +286,7 @@
     // the 8-bit constant performs the same selection on both subvectors.
 
 - go: concatSelectedConstantGrouped
+  llvmLowering: concat-select-128
   commutative: false
   out:
     - elemBits: 32
@@ -295,6 +306,7 @@
     // (don't forget that the binary constant is written big-endian).
 
 - go: concatSelectedConstantGrouped
+  llvmLowering: concat-select-128
   commutative: false
   out:
     - elemBits: 64
@@ -317,16 +329,15 @@
     // the 8-bit constant performs the same selection on all the subvectors.
 
 - go: ConcatPermute128Scalars
+  llvmLowering: concat-permute-128
   commutative: false
   documentation: !string |-
     // NAME treats the 256-bit vectors x and y as a single vector of four
     // 128-bit elements, and returns a 256-bit result formed by
     // concatenating the two elements specified by lo and hi.
-# concatPermute128Scalars is an unexported duplicate of ConcatPermute128Scalars,
-# which isn't generally available, for use in generally available emulations.
-# It can be removed once the generally available emulations that use it have
-# moved to exported generally available APIs.
-- go: concatPermute128Scalars
+
+- go: ConcatShiftBytesRight
+  llvmLowering: concat-shift-bytes-128
   commutative: false
   documentation: !string |-
     // NAME is an unexported duplicate of ConcatPermute128Scalars,
@@ -335,14 +346,8 @@
     // that use it have moved to exported generally available APIs.
     //
 
-# TODO: ConcatWindow and ConcatWindowGrouped are only defined on vectors of
-# 8-bit elements, but they could be extended to other element widths. The
-# instructions that implement them, VPALIGNR on amd64 and EXT on arm64, count
-# in bytes, so a window that starts at element k of a vector of b-byte elements
-# is a byte window that starts at byte k*b. On amd64, VALIGND and VALIGNQ
-# implement this directly for 32- and 64-bit elements, and do so across a
-# whole 256- or 512-bit vector rather than within each 128-bit group.
-- go: ConcatWindow
+- go: ConcatShiftBytesRightGrouped
+  llvmLowering: concat-shift-bytes-128
   commutative: false
   documentation: !string |-
     // NAME returns a window of the concatenation of x and y that starts at
