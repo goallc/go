@@ -117,8 +117,28 @@ func (X86Features) AVX512VPOPCNTDQ() bool {
 //
 // AVXCLMUL is defined on all GOARCHes, but will only return true on
 // GOARCH amd64.
-func (X86Features) AVXCLMUL() bool {
+func (X86Features) AVXAES() bool {
+	return cpu.X86.HasAVX && cpu.X86.HasAES
+}
+
+// AVXPCLMULQDQ returns whether the CPU supports the AVXPCLMULQDQ feature.
+//
+// If it returns true, then the CPU also supports PCLMULQDQ and AVX.
+//
+// AVXPCLMULQDQ is defined on all GOARCHes, but will only return true on
+// GOARCH amd64.
+func (X86Features) AVXPCLMULQDQ() bool {
 	return cpu.X86.HasAVX && cpu.X86.HasPCLMULQDQ
+}
+
+// AVXVNNI returns whether the CPU supports the AVXVNNI feature.
+//
+// If it returns true, then the CPU also supports AVX and AVX2.
+//
+// AVXVNNI is defined on all GOARCHes, but will only return true on
+// GOARCH amd64.
+func (X86Features) AVXVNNI() bool {
+	return cpu.X86.HasAVXVNNI
 }
 
 // FMA returns whether the CPU supports the FMA feature.
@@ -129,4 +149,32 @@ func (X86Features) AVXCLMUL() bool {
 // GOARCH amd64.
 func (X86Features) FMA() bool {
 	return cpu.X86.HasFMA
+}
+
+// SHA returns whether the CPU supports the SHA feature.
+//
+// SHA is defined on all GOARCHes, but will only return true on
+// GOARCH amd64.
+func (X86Features) SHA() bool {
+	return cpu.X86.HasSHA
+}
+
+// VAES returns whether the CPU supports the VAES feature.
+//
+// If it returns true, then the CPU also supports AVX.
+//
+// VAES is defined on all GOARCHes, but will only return true on
+// GOARCH amd64.
+func (X86Features) VAES() bool {
+	return cpu.X86.HasVAES
+}
+
+// VPCLMULQDQ returns whether the CPU supports the VPCLMULQDQ feature.
+//
+// If it returns true, then the CPU also supports AVX.
+//
+// VPCLMULQDQ is defined on all GOARCHes, but will only return true on
+// GOARCH amd64.
+func (X86Features) VPCLMULQDQ() bool {
+	return cpu.X86.HasVPCLMULQDQ
 }

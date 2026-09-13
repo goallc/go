@@ -923,11 +923,11 @@ var cpuFeatureMap = map[string]string{
 	"AVX_VNNI":     "AVXVNNI",
 	"AVX2":         "AVX2",
 	"AVXAES":       "AVXAES",
-	"AVXPCLMULQDQ": "AVXCLMUL",
+	"AVXPCLMULQDQ": "AVXPCLMULQDQ",
 	"SHA":          "SHA",
 	"FMA":          "FMA",
-	"VAES":         "AVX2AES",
-	"VPCLMULQDQ":   "AVX2CLMUL",
+	"VAES":         "VAES",
+	"VPCLMULQDQ":   "VPCLMULQDQ",
 
 	// AVX-512 foundational features. We combine all of these into one "AVX512" feature.
 	"AVX512F":  "AVX512",
@@ -962,44 +962,11 @@ func init() {
 			Doc:     "AVX-512",
 		},
 
-		"FMA": {Implies: []string{"AVX"}},
-
-		// AES and carryless multiply at each vector level. The 128-bit forms
-		// need the original AES or PCLMULQDQ CPUID flag. The 256- and 512-bit
-		// forms need the VAES or VPCLMULQDQ flag instead, but we also require
-		// the 128-bit flag so that each level implies the narrower levels.
-		// Virtual lists every internal/cpu flag involved so that GODEBUG=cpu.*
-		// settings for any of them disable the feature.
-		"AVXAES": {
-			Virtual: []cpuFlag{"AVX", "AES"},
-			Implies: []string{"AVX"},
-			Doc:     "AES operations on 128-bit vectors",
-		},
-		"AVX2AES": {
-			Virtual: []cpuFlag{"AVX2", "VAES", "AES"},
-			Implies: []string{"AVX2", "AVXAES"},
-			Doc:     "AES operations on 256-bit vectors",
-		},
-		"AVX512AES": {
-			Virtual: []cpuFlag{"AVX512", "VAES", "AES"},
-			Implies: []string{"AVX512", "AVX2AES"},
-			Doc:     "AES operations on 512-bit vectors",
-		},
-		"AVXCLMUL": {
-			Virtual: []cpuFlag{"AVX", "PCLMULQDQ"},
-			Implies: []string{"AVX"},
-			Doc:     "carryless multiplication on 128-bit vectors",
-		},
-		"AVX2CLMUL": {
-			Virtual: []cpuFlag{"AVX2", "VPCLMULQDQ", "PCLMULQDQ"},
-			Implies: []string{"AVX2", "AVXCLMUL"},
-			Doc:     "carryless multiplication on 256-bit vectors",
-		},
-		"AVX512CLMUL": {
-			Virtual: []cpuFlag{"AVX512", "AVX512VPCLMULQDQ", "VPCLMULQDQ", "PCLMULQDQ"},
-			Implies: []string{"AVX512", "AVX2CLMUL"},
-			Doc:     "carryless multiplication on 512-bit vectors",
-		},
+		"AVXAES":       {Virtual: true, Implies: []string{"AVX", "AES"}},
+		"AVXPCLMULQDQ": {Virtual: true, Implies: []string{"AVX", "PCLMULQDQ"}},
+		"FMA":          {Implies: []string{"AVX"}},
+		"VAES":         {Implies: []string{"AVX"}},
+		"VPCLMULQDQ":   {Implies: []string{"AVX"}},
 
 		// AVX-512 subfeatures.
 		"AVX512BITALG":    {Implies: []string{"AVX512"}},
