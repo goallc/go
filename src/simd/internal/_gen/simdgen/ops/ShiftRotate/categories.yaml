@@ -1,22 +1,23 @@
 !sum
 
-# Constrained to integer elements: the float Scale in FPonlyArith documents
-# VSCALEFP[SD].
-- go: Scale
+- go: Shift
+  llvmLowering: shift-signed-count
   commutative: false
   out:
   - base: "int|uint"
   documentation: !string |-
     // NAME shifts each element in x by the signed value of the least significant byte
     // of y's corresponding element: positive values shift left, negative values shift right.
-- go: ScaleSaturated
+- go: ShiftSaturated
+  llvmLowering: shift-signed-saturated
   signed: true
   commutative: false
   documentation: !string |-
     // NAME shifts each element in x by the signed value of the least significant byte
     // of scale's corresponding element (positive shifts left, negative shifts right).
     // Results are saturated to the signed range on overflow.
-- go: ScaleSaturated
+- go: ShiftSaturated
+  llvmLowering: shift-signed-saturated
   signed: false
   commutative: false
   documentation: !string |-
