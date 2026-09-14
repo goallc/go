@@ -725,7 +725,8 @@
   - go: $t
 
 - go: blend
-  asm: VPBLENDVB|VBLENDVP[SD]
+  asm: VPBLENDVB
+  llvmLowering: blend-bytes
   zeroing: false
   in:
   - &v
