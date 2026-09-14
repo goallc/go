@@ -135,6 +135,7 @@
   documentation: !string |-
     // NAME rotates each element to the left by the number of bits specified by shift.
 - go: RotateLeft
+  llvmLowering: rotate-left
   commutative: false
   documentation: !string |-
     // NAME rotates each element in x to the left by the number of bits specified by shift's corresponding elements.
@@ -148,11 +149,13 @@
   documentation: !string |-
     // NAME rotates each element to the right by the number of bits specified by shift.
 - go: RotateRight
+  llvmLowering: rotate-right
   commutative: false
   documentation: !string |-
     // NAME rotates each element in x to the right by the number of bits specified by shift's corresponding elements.
 # Bizzare shifts
 - go: ShiftAllLeftConcatMod16
+  llvmLowering: funnel-all-left
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] left by shift%16, filing any empted lower bits
@@ -160,6 +163,7 @@
     //
     //    z[i] = concat(x[i], y[i]) << (shift%16)
 - go: ShiftAllRightConcatMod16
+  llvmLowering: funnel-all-right
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] right by shift%16, filling any emptied upper bits
@@ -167,6 +171,7 @@
     //
     //    z[i] = concat(y[i], x[i]) >> (shift%16)
 - go: ShiftLeftConcatMod16
+  llvmLowering: funnel-left
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] left by shift[i]%16, filing any empted lower bits
@@ -174,6 +179,7 @@
     //
     //    z[i] = concat(x[i], y[i]) << (shift[i]%16)
 - go: ShiftRightConcatMod16
+  llvmLowering: funnel-right
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] right by shift[i]%16, filling any emptied upper bits
@@ -181,6 +187,7 @@
     //
     //    z[i] = concat(y[i], x[i]) >> (shift[i]%16)
 - go: ShiftAllLeftConcatMod32
+  llvmLowering: funnel-all-left
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] left by shift%32, filing any empted lower bits
@@ -188,6 +195,7 @@
     //
     //    z[i] = concat(x[i], y[i]) << (shift%32)
 - go: ShiftAllRightConcatMod32
+  llvmLowering: funnel-all-right
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] right by shift%32, filling any emptied upper bits
@@ -195,6 +203,7 @@
     //
     //    z[i] = concat(y[i], x[i]) >> (shift%32)
 - go: ShiftLeftConcatMod32
+  llvmLowering: funnel-left
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] left by shift[i]%32, filing any empted lower bits
@@ -202,6 +211,7 @@
     //
     //    z[i] = concat(x[i], y[i]) << (shift[i]%32)
 - go: ShiftRightConcatMod32
+  llvmLowering: funnel-right
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] right by shift[i]%32, filling any emptied upper bits
@@ -209,6 +219,7 @@
     //
     //    z[i] = concat(y[i], x[i]) >> (shift[i]%32)
 - go: ShiftAllLeftConcatMod64
+  llvmLowering: funnel-all-left
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] left by shift%64, filing any empted lower bits
@@ -216,6 +227,7 @@
     //
     //    z[i] = concat(x[i], y[i]) << (shift%64)
 - go: ShiftAllRightConcatMod64
+  llvmLowering: funnel-all-right
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] right by shift%64, filling any emptied upper bits
@@ -223,6 +235,7 @@
     //
     //    z[i] = concat(y[i], x[i]) >> (shift%64)
 - go: ShiftLeftConcatMod64
+  llvmLowering: funnel-left
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] left by shift[i]%64, filing any empted lower bits
@@ -230,6 +243,7 @@
     //
     //    z[i] = concat(x[i], y[i]) << (shift[i]%64)
 - go: ShiftRightConcatMod64
+  llvmLowering: funnel-right
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] right by shift[i]%64, filling any emptied upper bits
