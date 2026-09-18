@@ -215,20 +215,17 @@ func TestGoExit(t *testing.T) {
 	lo := <-c
 	hi := <-c
 	// We want to wait until the other goroutine has finished Goexiting and
-	// cleared its stack. The send above is the last thing that goroutine does
-	// under our control; the erasure happens later, in runtime.goexit0, and
-	// there is no signal for it. Sleeping for a fixed amount of time is not
-	// enough: the goroutine can be descheduled between the send and goexit0
-	// for an arbitrarily long time, which makes this test flaky (see
-	// go.dev/issue/80855). Poll the stack instead, and only report an error
-	// if it never comes back clean.
-	waitRangeCleared(t, lo, hi)
+	// cleared its stack. There's no signal for that, so just wait a bit.
+	time.Sleep(1 * time.Millisecond)
 
+	// Capture registers before checking the stack: checkRangeForSecret itself
+	// may leave secretValue in a register after comparing against it.
 	var spillArea [64]secretType
 	n := spillRegisters(unsafe.Pointer(&spillArea))
 	if n > unsafe.Sizeof(spillArea) {
 		t.Fatalf("spill area overrun %d\n", n)
 	}
+	checkRangeForSecret(t, lo, hi)
 	for i, v := range spillArea {
 		if v == secretValue {
 			t.Errorf("secret found in spill slot %d", i)
