@@ -110,6 +110,12 @@ func BuildInit(ld *modload.Loader) {
 	}
 	instrumentInit()
 	buildModeInit()
+	if cfg.BuildLLVMPGO == "off" {
+		cfg.BuildLLVMPGO = ""
+	}
+	if cfg.BuildLLVMPGO != "" && cfg.BuildToolchainName != "gc" {
+		base.Fatalf("go: -llvmpgo requires the GoALLC compiler")
+	}
 	initCompilerConcurrencyPool()
 	cfgChangedEnv = makeCfgChangedEnv()
 
