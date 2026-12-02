@@ -129,6 +129,8 @@ GoALLC 0.1.0 与官方 Go 1.27.3 在 Linux amd64、Intel Core Ultra 9 185H 上�
 
 ## 参与开发
 
+`go1.27.master` 开发分支基于 Go 1.27.4。
+
 从源码构建时，请使用 [GoALLC LLVM 分支仓库](https://github.com/goallc/llvm-project)，
 并参考[构建指南](doc/goallc-build.md)。兼容性、调试信息、实际工作负载的性能和 LTO
 集成是当前持续推进的方向。
