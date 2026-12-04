@@ -29,7 +29,7 @@ the pass and bindings; MSVC libraries are not interchangeable with this ABI.
 From an isolated Go checkout:
 
 ```sh
-printf '%s\n' go1.27.3-goallc.1 > VERSION
+printf 'go1.27.4-goallc.%s\n' "$(git rev-parse --short=12 HEAD)" > VERSION
 cd src
 ./make.bash -llvm-dir=/absolute/payload -llvm-version=23 -llvm-link=static
 cd ..
@@ -66,7 +66,7 @@ headers and archives needed by compiler tests travel in CI-only artifacts,
 separate from the release archive.
 
 PR and ordinary branch runs upload candidates only. To publish, dispatch the
-GoALLC workflow on an existing `goX.Y.Z-goallc.N` tag with `publish=true`.
+GoALLC workflow on an existing `goX.Y.Z-goallc.<major>.<minor>.<patch>` tag with `publish=true`.
 The version must match that checked-out tag. The publish job requires all four
 builds and all sixteen test jobs to pass, checks all four archive digests, and
 creates a new release without replacing existing assets. The workflow's default

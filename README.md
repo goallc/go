@@ -141,6 +141,8 @@ upstream include:
 
 ## Development
 
+The `go1.27.master` branch is based on Go 1.27.4.
+
 For source builds, use the [GoALLC LLVM fork](https://github.com/goallc/llvm-project)
 and follow the [build guide (Chinese)](doc/goallc-build.md). Compatibility,
 debug information, workload performance, and LTO integration remain active areas
