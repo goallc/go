@@ -911,6 +911,11 @@ func setGoObjDataFlags(g llvm.Value, s *obj.LSym) {
 	if s.Static() && s.DuplicateOK() {
 		flag |= 1 << 0 // goobj.SymFlagDupok
 	}
+	// A noalg descriptor shares its symbol with the full descriptor.
+	// The linker must prefer the definition that carries equality and hash.
+	if s.WeakDef() {
+		flag |= goobj.SymFlagWeakDef
+	}
 	if s.MakeTypelink() {
 		flag |= 1 << 2 // goobj.SymFlagTypelink
 	}
@@ -933,7 +938,7 @@ func setGoObjDataFlags(g llvm.Value, s *obj.LSym) {
 		flag2 |= goobj.SymFlagLinknameStd
 	}
 	if s.ABIWrapper() {
-		flag2 |= 1 << 5 // goobj.SymFlagABIWrapper
+		flag2 |= goobj.SymFlagABIWrapper
 	}
 	if flag == 0 && flag2 == 0 {
 		return
