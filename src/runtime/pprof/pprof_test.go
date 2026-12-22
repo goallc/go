@@ -374,17 +374,32 @@ func TestCPUProfileRecursion(t *testing.T) {
 	}
 }
 
+var recursionSink uint32
+
+//go:noinline
+func recordRecursion(x int) {
+	atomic.AddUint32(&recursionSink, uint32(x))
+}
+
 func recursionCaller(x int) int {
 	y := recursionCallee(3, x)
+	// Keep the caller on the stack even when tail calls are supported.
+	recordRecursion(y)
 	return y
 }
 
+// Keep recursive calls in separate physical frames so the test can detect
+// accidental merging of their profile Locations.
+//
+//go:noinline
 func recursionCallee(n, x int) int {
 	if n == 0 {
 		return 1
 	}
 	y := inlinedCallee(x, 1e4)
-	return y * recursionCallee(n-1, x)
+	z := recursionCallee(n-1, x)
+	recordRecursion(z)
+	return y * z
 }
 
 func recursionChainTop(x int, pcs []uintptr) {
@@ -398,12 +413,16 @@ func recursionChainMiddle(x int, pcs []uintptr) {
 	recursionChainBottom(x, pcs)
 }
 
+// Keep Bottom as the physical frame, with Top and Middle inlined into it.
+//
+//go:noinline
 func recursionChainBottom(x int, pcs []uintptr) {
-	// This will be called each time, we only care about the last. We
-	// can't make this conditional or this function won't be inlined.
+	// Capture each level; the last call leaves the deepest stack in pcs.
 	dumpCallers(pcs)
 
 	recursionChainTop(x-1, pcs)
+	// The test needs recursive frames, not a tail-recursion loop.
+	recordRecursion(x)
 }
 
 func parseProfile(t *testing.T, valBytes []byte, f func(uintptr, []*profile.Location, map[string][]string)) *profile.Profile {
@@ -837,14 +856,23 @@ func growstack1() {
 //go:noinline
 func growstack(n int) {
 	var buf [8 << 18]byte
-	use(buf)
 	if n > 0 {
 		growstack(n - 1)
 	}
+	// Keep buf live across the recursive call so an optimizing backend cannot
+	// turn the recursion into a loop and collapse the stack-growth workload.
+	use(buf)
 }
 
 //go:noinline
-func use(x [8 << 18]byte) {}
+func use(x [8 << 18]byte) {
+	// TestMorestack relies on this call requiring a large by-value argument
+	// frame. Keep the call observable to optimizing backends, which may
+	// otherwise delete an empty use and the frame along with it.
+	atomic.AddUint32(&morestackSink, uint32(x[0]))
+}
+
+var morestackSink uint32
 
 func TestBlockProfile(t *testing.T) {
 	type TestCase struct {
@@ -2879,10 +2907,16 @@ func hasPrefix(stk []string, prefix []string) bool {
 var _ = map[runtime.MemProfileRecord]struct{}{}
 var _ = map[runtime.StackRecord]struct{}{}
 
+// profilerStackDepthSink makes work after the recursive calls observable.
+var profilerStackDepthSink uint32
+
 // allocDeep calls itself n times before calling fn.
 func allocDeep(n int) {
 	if n > 1 {
 		allocDeep(n - 1)
+		// Keep the recursive call from becoming a tail call. This test needs a
+		// real deep stack to exercise the profiler's stack-depth limit.
+		atomic.AddUint32(&profilerStackDepthSink, uint32(n))
 		return
 	}
 	memSink = make([]byte, 1<<20)
@@ -2893,6 +2927,7 @@ func allocDeep(n int) {
 func blockChanDeep(t *testing.T, n int) {
 	if n > 1 {
 		blockChanDeep(t, n-1)
+		atomic.AddUint32(&profilerStackDepthSink, uint32(n))
 		return
 	}
 	ch := make(chan struct{})
@@ -2908,6 +2943,7 @@ func blockChanDeep(t *testing.T, n int) {
 func blockMutexDeep(t *testing.T, n int) {
 	if n > 1 {
 		blockMutexDeep(t, n-1)
+		atomic.AddUint32(&profilerStackDepthSink, uint32(n))
 		return
 	}
 	var mu sync.Mutex
@@ -2924,6 +2960,7 @@ func blockMutexDeep(t *testing.T, n int) {
 func goroutineDeep(t *testing.T, n int) {
 	if n > 1 {
 		goroutineDeep(t, n-1)
+		atomic.AddUint32(&profilerStackDepthSink, uint32(n))
 		return
 	}
 	wait := make(chan struct{}, 1)

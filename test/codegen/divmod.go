@@ -6,6 +6,13 @@
 
 package codegen
 
+// LLVM-DAG: define goabiinternal { i64, i1 } @codegen.div_ndivis6_int64
+// LLVM-DAG: sext i64 {{%.*}} to i128
+// LLVM-DAG: mul i128
+// LLVM-DAG: lshr i128 {{%.*}}, 64
+// LLVM-DAG: trunc i128 {{%.*}} to i64
+// LLVM-DAG: "go_results_tuple"
+
 // Div and mod rewrites, testing cmd/compile/internal/ssa/_gen/divmod.rules.
 // See comments there for "Case 1" etc.
 

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -158,7 +159,23 @@ func buildExportID(buildID string) string {
 // build setups agree on details like $GOROOT and file name paths, but at least the
 // tool IDs do not make it impossible.)
 func (b *Builder) toolID(name string) string {
-	return b.toolIDCache.Do(name, func() string {
+	return b.toolIDWithArgs(name, name, nil)
+}
+
+// compileToolID returns the compiler identity for gcflags. The LLVM compiler
+// version probe carries the backend selection so cmd/compile can include its
+// LLVM and pass-plugin artifacts in the identity.
+func (b *Builder) compileToolID(gcflags []string) string {
+	enabled, explicit := boolToolFlag(gcflags, "-enablellvm")
+	if !explicit {
+		return b.toolID("compile")
+	}
+	flag := "-enablellvm=" + strconv.FormatBool(enabled)
+	return b.toolIDWithArgs("compile", "compile\x00"+flag, []string{flag})
+}
+
+func (b *Builder) toolIDWithArgs(name, key string, args []string) string {
+	return b.toolIDCache.Do(key, func() string {
 		path := base.Tool(name)
 		desc := "go tool " + name
 
@@ -170,7 +187,7 @@ func (b *Builder) toolID(name string) string {
 			desc = VetTool
 		}
 
-		cmdline := str.StringList(cfg.BuildToolexec, path, "-V=full")
+		cmdline := str.StringList(cfg.BuildToolexec, path, args, "-V=full")
 		cmd := exec.Command(cmdline[0], cmdline[1:]...)
 		var stdout, stderr strings.Builder
 		cmd.Stdout = &stdout
@@ -195,6 +212,23 @@ func (b *Builder) toolID(name string) string {
 		// Use the whole line.
 		return strings.TrimSpace(line)
 	})
+}
+
+func boolToolFlag(args []string, name string) (enabled, explicit bool) {
+	for _, arg := range args {
+		switch {
+		case arg == name:
+			enabled = true
+			explicit = true
+		case strings.HasPrefix(arg, name+"="):
+			value, err := strconv.ParseBool(strings.TrimPrefix(arg, name+"="))
+			if err == nil {
+				enabled = value
+				explicit = true
+			}
+		}
+	}
+	return enabled, explicit
 }
 
 // gccToolID returns the unique ID to use for a C, C++, or Fortran compiler

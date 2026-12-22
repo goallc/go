@@ -25,6 +25,9 @@ _testmain.go
 /doc/articles/wiki/*.bin
 /goinstall.log
 /last-change
+/llvm/
+/src/cmd/vendor/github.com/goallc/go-llvm/llvm
+/src/cmd/vendor/github.com/goallc/go-llvm/libLLVMGoALLC.a.stamp
 /misc/cgo/life/run.out
 /misc/cgo/stdio/run.out
 /misc/cgo/testso/main

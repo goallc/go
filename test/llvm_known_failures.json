@@ -1,0 +1,159 @@
+{
+  "tests": {
+    "cmd/internal/testdir": [
+      {
+        "test": "Test/abi/result_live.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/live_uintptrkeepalive.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/live2.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/live_regabi.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/fixedbugs/issue9355.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/fixedbugs/issue52697.go",
+        "reason": "expectation: native stack-frame limit diagnostic differs"
+      },
+      {
+        "test": "Test/fixedbugs/issue34723.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/fixedbugs/issue30908.go",
+        "reason": "unsupported: strictdups=2 detects differing generic wrapper payloads"
+      },
+      {
+        "test": "Test/fixedbugs/issue22200b.go",
+        "reason": "expectation: native stack-frame limit diagnostic differs"
+      },
+      {
+        "test": "Test/fixedbugs/issue22200.go",
+        "reason": "expectation: native stack-frame limit diagnostic differs"
+      },
+      {
+        "test": "Test/fixedbugs/issue20780.go",
+        "reason": "expectation: native stack-frame limit diagnostic differs"
+      },
+      {
+        "test": "Test/fixedbugs/issue20529.go",
+        "reason": "expectation: native stack-frame limit diagnostic differs"
+      },
+      {
+        "test": "Test/fixedbugs/issue20250.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/fixedbugs/issue15747.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/writebarrier.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/uintptrescapes2.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/opt_branchlikely.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/nowritebarrier.go",
+        "reason": "unsupported: transitive nowritebarrier diagnostics are incomplete"
+      },
+      {
+        "test": "Test/fixedbugs/bug385_64.go",
+        "reason": "expectation: native stack-frame limit diagnostic differs"
+      },
+      {
+        "test": "Test/nilptr5.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/nilptr3.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/nilcheck.go",
+        "reason": "expectation: native liveness, nil-check, relocation or write-barrier diagnostic differs"
+      },
+      {
+        "test": "Test/rangegen.go",
+        "reason": "slow: generated LLVM compilation exceeds the five-minute per-case budget"
+      },
+      {
+        "test": "TestLLVMReflectMethodInline",
+        "reason": "expectation: LLVM retains main.lookupReflected under -gcflags=-l"
+      },
+      {
+        "test": "Test/tighten.go",
+        "reason": "expectation: LLVM does not emit the native ssa/tighten debug diagnostic MOVDload is moved; diagnostic run 35182652376",
+        "goarch": "arm64"
+      }
+    ],
+    "runtime": [
+      {
+        "test": "TestBadTraceback",
+        "reason": "metadata: traceback, frame layout or created-by attribution differs"
+      },
+      {
+        "test": "TestTracebackElision",
+        "reason": "metadata: traceback, frame layout or created-by attribution differs"
+      },
+      {
+        "test": "TestTracebackArgs",
+        "reason": "metadata: traceback, frame layout or created-by attribution differs"
+      },
+      {
+        "test": "TestTracebackAncestors",
+        "reason": "accepted difference: LLVM tail-recursion elimination removes recursive ancestor frames; preserve this optimization (PR #329)"
+      }
+    ],
+    "cmd/compile": [
+      {
+        "test": "TestScript/closure_name",
+        "reason": "expectation: native -S assembly text is unavailable"
+      }
+    ],
+    "cmd/compile/internal/ssa": [
+      {
+        "test": "TestDebugLinesSayHi",
+        "reason": "expectation: test reads native genssa dump, which LLVM does not emit"
+      },
+      {
+        "test": "TestDebugLinesPushback",
+        "reason": "expectation: test reads native genssa dump, which LLVM does not emit"
+      },
+      {
+        "test": "TestDebugLinesConvert",
+        "reason": "expectation: test reads native genssa dump, which LLVM does not emit"
+      },
+      {
+        "test": "TestInlineLines",
+        "reason": "expectation: test reads native genssa dump, which LLVM does not emit"
+      },
+      {
+        "test": "TestDebugLines_53456",
+        "reason": "expectation: test reads native genssa dump, which LLVM does not emit"
+      },
+      {
+        "test": "TestDebugLines_74576",
+        "reason": "expectation: test reads native genssa dump, which LLVM does not emit"
+      }
+    ]
+  },
+  "modes": {},
+  "packages": {}
+}

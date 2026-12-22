@@ -6,6 +6,11 @@
 
 package codegen
 
+// LLVM-LABEL: define goabiinternal i64 @codegen.efaceExtract(
+// LLVM: extractvalue { i64, ptr } %e, 0
+// LLVM: icmp eq i64 %{{.*}}, ptrtoint (ptr @"type:int" to i64)
+// LLVM: extractvalue { i64, ptr } %e, 1
+
 func efaceExtract(e interface{}) int {
 	// This should be compiled with only
 	// a single conditional jump.

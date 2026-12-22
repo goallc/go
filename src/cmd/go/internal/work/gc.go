@@ -126,6 +126,14 @@ func (gcToolchain) gc(b *Builder, a *Action, export string, importcfg, embedcfg 
 	if coverCfg != "" {
 		defaultGcFlags = append(defaultGcFlags, "-coveragecfg="+coverCfg)
 	}
+	if cfg.BuildLLVMPGO == "generate" {
+		defaultGcFlags = append(defaultGcFlags, "-llvm-pgo=generate")
+	}
+	for _, dep := range a.Deps {
+		if dep.Mode == "LLVM PGO profile" {
+			defaultGcFlags = append(defaultGcFlags, "-llvm-pgo="+dep.built)
+		}
+	}
 	if pgoProfile != "" {
 		defaultGcFlags = append(defaultGcFlags, "-pgoprofile="+pgoProfile)
 	}

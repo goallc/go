@@ -32,18 +32,19 @@ type HTMLWriter interface {
 }
 
 type Pass struct {
-	Name     string
-	Fn       func(*Func)
-	Required bool
-	Disabled bool
-	Time     bool             // report time to run pass
-	Mem      bool             // report mem stats to run pass
-	Stats    int              // pass reports own "stats" (e.g., branches removed)
-	Debug    int              // pass performs some debugging. =1 should be in error-testing-friendly Warnl format.
-	Test     int              // pass-specific ad-hoc option, perhaps useful in development
-	Dump     map[string]bool  // dump if function name matches
-	Keywords map[string]int64 // ad hoc parameters, typically for experiments/tuning
-	UsedKW   map[string]bool  // if a keyword is supplied to a phase, note that it was used.
+	NativeOnly, LLVMOnly bool
+	Name                 string
+	Fn                   func(*Func)
+	Required             bool
+	Disabled             bool
+	Time                 bool             // report time to run pass
+	Mem                  bool             // report mem stats to run pass
+	Stats                int              // pass reports own "stats" (e.g., branches removed)
+	Debug                int              // pass performs some debugging. =1 should be in error-testing-friendly Warnl format.
+	Test                 int              // pass-specific ad-hoc option, perhaps useful in development
+	Dump                 map[string]bool  // dump if function name matches
+	Keywords             map[string]int64 // ad hoc parameters, typically for experiments/tuning
+	UsedKW               map[string]bool  // if a keyword is supplied to a phase, note that it was used.
 }
 
 var kwMu sync.Mutex

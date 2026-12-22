@@ -16,6 +16,7 @@ import (
 	"cmd/compile/internal/liveness"
 	"cmd/compile/internal/objw"
 	"cmd/compile/internal/pgoir"
+	"cmd/compile/internal/ssa"
 	"cmd/compile/internal/ssacompile"
 	"cmd/compile/internal/ssagen"
 	"cmd/compile/internal/staticinit"
@@ -63,10 +64,15 @@ func enqueueFunc(fn *ir.Func, symABIs *ssagen.SymABIs) {
 				// is ABI0, and only ABI0 assembly function can have a FUNCDATA
 				// reference to args_stackmap (see cmd/internal/obj/plist.go:Flushplist).
 				// So avoid introducing an args_stackmap if the func is not ABI0.
-				liveness.WriteFuncMap(fn, abiInfo)
+				argMap := liveness.WriteFuncMap(fn, abiInfo)
 
-				x := ssagen.EmitArgInfo(fn, abiInfo)
-				objw.Global(x, int32(len(x.P)), obj.RODATA|obj.LOCAL)
+				argInfo := ssagen.EmitArgInfo(fn, abiInfo)
+				objw.Global(argInfo, int32(len(argInfo.P)), obj.RODATA|obj.LOCAL)
+				if base.Flag.EnableLLVM && symABIs.HasDef(fn.Sym()) {
+					// Assembly FUNCDATA directives refer to these definitions from
+					// another archive member, so LLVM cannot discover their uses.
+					ssa.MarkGoObjDataReferencedOutsideLLVM(argMap, argInfo)
+				}
 			}
 			return
 		}
@@ -153,6 +159,22 @@ func compileFunctions(profile *pgoir.Profile) {
 
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	if base.Flag.EnableLLVM {
+		// Keep LLVM module mutation in the same order as a single worker:
+		// pop the next function, then visit its closures before other roots.
+		// The workers still build and optimize Go SSA concurrently, and a
+		// closure is still scheduled only after its parent has finished.
+		queue := slices.Clone(compilequeue)
+		var order []*ir.Func
+		for len(queue) != 0 {
+			fn := queue[len(queue)-1]
+			queue = queue[:len(queue)-1]
+			order = append(order, fn)
+			queue = append(queue, fn.Closures...)
+		}
+		ssa.SetLLVMCompileOrder(order)
+		defer ssa.SetLLVMCompileOrder(nil)
+	}
 	mu.Lock()
 
 	for workerId := range base.Flag.LowerC {

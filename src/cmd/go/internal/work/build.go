@@ -180,6 +180,12 @@ and test commands:
 		overlays will not appear when binaries and tests are run through
 		go run and go test respectively, and files beneath GOMODCACHE may
 		not be replaced.
+	-llvmpgo generate|file|off
+		generate LLVM IR instrumentation counters or optimize using a merged
+		LLVM IR instrumentation profile. With generate, set LLVM_PROFILE_FILE
+		to the output text profile path when running the program, then use
+		llvm-profdata merge to produce the indexed profile. Independent of -pgo.
+		The default is off.
 	-pgo file
 		specify the file path of a profile for profile-guided optimization (PGO).
 		When the special name "auto" is specified, for each main package in the
@@ -358,6 +364,7 @@ func AddBuildFlags(cmd *base.Command, mask BuildFlagMask) {
 	cmd.Flag.Var((*base.StringsFlag)(&cfg.BuildToolexec), "toolexec", "a `program` to use to invoke toolchain programs like vet and asm; see 'go help build'")
 	cmd.Flag.BoolVar(&cfg.BuildTrimpath, "trimpath", false, "remove all file system paths from the resulting executable")
 	cmd.Flag.BoolVar(&cfg.BuildWork, "work", false, "print the name of the temporary work directory and do not delete it when exiting")
+	cmd.Flag.StringVar(&cfg.BuildLLVMPGO, "llvmpgo", "off", "")
 
 	// Undocumented, unstable debugging flags.
 	cmd.Flag.StringVar(&cfg.DebugActiongraph, "debug-actiongraph", "", "")

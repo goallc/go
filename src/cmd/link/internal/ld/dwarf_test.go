@@ -39,6 +39,24 @@ const (
 	OptAllInl4 = "-gcflags=all=-l=4"
 )
 
+const llvmStdlibPolicyEnv = "GOALLC_RUN_LLVM_STDLIB"
+
+func llvmDwarfBuildFlags(t testing.TB, buildflag string) []string {
+	t.Helper()
+	if os.Getenv(llvmStdlibPolicyEnv) != "1" {
+		return []string{buildflag}
+	}
+	const prefix = "-gcflags="
+	if !strings.HasPrefix(buildflag, prefix) {
+		return []string{buildflag, prefix + "-enablellvm"}
+	}
+	flags := strings.TrimPrefix(buildflag, prefix)
+	if flags != "" {
+		flags += " "
+	}
+	return []string{prefix + flags + "-enablellvm"}
+}
+
 func TestRuntimeTypesPresent(t *testing.T) {
 	t.Parallel()
 	testenv.MustHaveGoBuild(t)
@@ -47,7 +65,7 @@ func TestRuntimeTypesPresent(t *testing.T) {
 
 	dir := t.TempDir()
 
-	f := gobuild(t, dir, `package main; func main() { }`, NoOpt)
+	f := gobuildDwarf(t, dir, `package main; func main() { }`, NoOpt)
 	defer f.Close()
 
 	dwarf, err := f.DWARF()
@@ -96,7 +114,7 @@ type builtFile struct {
 	path string
 }
 
-func gobuild(t *testing.T, dir string, testfile string, gcflags string) *builtFile {
+func gobuild(t *testing.T, dir string, testfile string, buildflags ...string) *builtFile {
 	src := filepath.Join(dir, "test.go")
 	dst := filepath.Join(dir, "out.exe")
 
@@ -104,7 +122,9 @@ func gobuild(t *testing.T, dir string, testfile string, gcflags string) *builtFi
 		t.Fatal(err)
 	}
 
-	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", gcflags, "-o", dst, src)
+	args := append([]string{"build"}, buildflags...)
+	args = append(args, "-o", dst, src)
+	cmd := testenv.Command(t, testenv.GoToolPath(t), args...)
 	b, err := cmd.CombinedOutput()
 	if len(b) != 0 {
 		t.Logf("## build output:\n%s", b)
@@ -120,13 +140,20 @@ func gobuild(t *testing.T, dir string, testfile string, gcflags string) *builtFi
 	return &builtFile{f, dst}
 }
 
+func gobuildDwarf(t *testing.T, dir string, testfile string, buildflag string) *builtFile {
+	t.Helper()
+	return gobuild(t, dir, testfile, llvmDwarfBuildFlags(t, buildflag)...)
+}
+
 // Similar to gobuild() above, but uses a main package instead of a test.go file.
 
 func gobuildTestdata(t *testing.T, pkgDir string, gcflags string) *builtFile {
 	dst := filepath.Join(t.TempDir(), "out.exe")
 
 	// Run a build with an updated GOPATH
-	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", gcflags, "-o", dst)
+	args := append([]string{"build"}, llvmDwarfBuildFlags(t, gcflags)...)
+	args = append(args, "-o", dst)
+	cmd := testenv.Command(t, testenv.GoToolPath(t), args...)
 	cmd.Dir = pkgDir
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Logf("build: %s\n", b)
@@ -144,7 +171,7 @@ func gobuildTestdata(t *testing.T, pkgDir string, gcflags string) *builtFile {
 func gobuildAndExamine(t *testing.T, source string, gcflags string) (*dwarf.Data, *dwtest.Examiner) {
 	dir := t.TempDir()
 
-	f := gobuild(t, dir, source, gcflags)
+	f := gobuildDwarf(t, dir, source, gcflags)
 	defer f.Close()
 
 	d, err := f.DWARF()
@@ -214,7 +241,7 @@ func main() {
 
 	dir := t.TempDir()
 
-	f := gobuild(t, dir, prog, NoOpt)
+	f := gobuildDwarf(t, dir, prog, NoOpt)
 
 	defer f.Close()
 
@@ -298,7 +325,7 @@ func main() {
 `
 	dir := t.TempDir()
 
-	f := gobuild(t, dir, prog, NoOpt)
+	f := gobuildDwarf(t, dir, prog, NoOpt)
 	defer f.Close()
 	d, err := f.DWARF()
 	if err != nil {
@@ -341,7 +368,7 @@ func main() {
 `
 	dir := t.TempDir()
 
-	f := gobuild(t, dir, prog, NoOpt)
+	f := gobuildDwarf(t, dir, prog, NoOpt)
 	defer f.Close()
 
 	d, err := f.DWARF()
@@ -513,6 +540,8 @@ func TestInlinedRoutineCallFileLine(t *testing.T) {
 
 	t.Parallel()
 
+	// Keep notinlined side-effecting so interprocedural optimization cannot
+	// erase the only concrete instruction in the inlined frame.
 	const prog = `
 package main
 
@@ -520,7 +549,8 @@ var G int
 
 //go:noinline
 func notinlined() int {
-	return 42
+	G++
+	return G
 }
 
 func inlined() int {
@@ -543,7 +573,7 @@ func main() {
 			name: "normal",
 			prog: fmt.Sprintf(prog, ""),
 			file: "test.go",
-			line: 17,
+			line: 18,
 		},
 		{
 			name: "line-directive",
@@ -883,7 +913,10 @@ func testRuntimeTypeAttr(t *testing.T, flags string) {
 	const prog = `
 package main
 
-import "unsafe"
+import (
+	"sync/atomic"
+	"unsafe"
+)
 
 type X struct{ _ int }
 
@@ -893,13 +926,17 @@ func main() {
 	print(p)
 	f(nil)
 }
+
+var sink unsafe.Pointer
+
 //go:noinline
 func f(x *X) { // Make sure that there is dwarf recorded for *X.
+	atomic.StorePointer(&sink, unsafe.Pointer(x))
 }
 `
 	dir := t.TempDir()
 
-	f := gobuild(t, dir, prog, flags)
+	f := gobuildDwarf(t, dir, prog, flags)
 	defer f.Close()
 
 	out, err := testenv.Command(t, f.path).CombinedOutput()
@@ -986,7 +1023,7 @@ func main() {
 }
 `
 
-	f := gobuild(t, dir, prog, NoOpt)
+	f := gobuildDwarf(t, dir, prog, NoOpt)
 
 	defer f.Close()
 
@@ -1091,7 +1128,7 @@ func main() {
 }
 `
 
-	f := gobuild(t, dir, prog, NoOpt)
+	f := gobuildDwarf(t, dir, prog, NoOpt)
 
 	defer f.Close()
 
@@ -1155,7 +1192,7 @@ func TestPackageNameAttr(t *testing.T) {
 
 	const prog = "package main\nfunc main() {\nprintln(\"hello world\")\n}\n"
 
-	f := gobuild(t, dir, prog, NoOpt)
+	f := gobuildDwarf(t, dir, prog, NoOpt)
 
 	defer f.Close()
 
@@ -1231,7 +1268,7 @@ import "fmt"
 func main() {
   fmt.Println("Hello World")
 }`
-	f := gobuild(t, dir, prog, NoOpt)
+	f := gobuildDwarf(t, dir, prog, NoOpt)
 	defer f.Close()
 	exe, err := pe.Open(f.path)
 	if err != nil {
@@ -1682,7 +1719,7 @@ func main() {
 `
 
 	dir := t.TempDir()
-	f := gobuild(t, dir, prog, NoOpt)
+	f := gobuildDwarf(t, dir, prog, NoOpt)
 	defer f.Close()
 
 	d, err := f.DWARF()
@@ -1896,7 +1933,7 @@ func main() {
 `
 
 	dir := t.TempDir()
-	f := gobuild(t, dir, prog, "-ldflags=-debugtramp=2")
+	f := gobuildDwarf(t, dir, prog, "-ldflags=-debugtramp=2")
 	defer f.Close()
 
 	d, err := f.DWARF()

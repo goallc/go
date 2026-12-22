@@ -401,7 +401,14 @@ func TestBuildForTvOS(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	ar := filepath.Join(tmpDir, "lib.a")
-	cmd := goCmd(t, "build", "-buildmode=c-archive", "-o", ar, lib)
+	args := []string{"build", "-buildmode=c-archive", "-o", ar}
+	if testenv.GoCompilerUsesLLVM(t) {
+		// This exercises the Mach-O linker for tvOS, which is outside the
+		// LLVM backend's supported targets. Keep that linker coverage using
+		// the native backend instead of dropping the test on Darwin hosts.
+		args = append(args, "-gcflags=all=-enablellvm=false")
+	}
+	cmd := goCmd(t, append(args, lib)...)
 	env := []string{
 		"CGO_ENABLED=1",
 		"GOOS=ios",
@@ -596,6 +603,7 @@ func Blah(i int) int {
 
 func TestIssue34788Android386TLSSequence(t *testing.T) {
 	testenv.MustHaveGoBuild(t)
+	testenv.SkipIfLLVM(t, "android/386 is not a supported LLVM GoObj target")
 
 	// This is a cross-compilation test, so it doesn't make
 	// sense to run it on every GOOS/GOARCH combination. Limit
@@ -821,18 +829,25 @@ const testFuncAlignOptionSrc = `
 package main
 //go:noinline
 func foo() {
+	alignSink++
 }
 //go:noinline
 func bar() {
+	alignSink += 2
 }
 //go:noinline
 func baz() {
+	alignSink += 3
 }
 func main() {
 	foo()
 	bar()
 	baz()
+	if alignSink != 6 {
+		panic("incorrect calls")
+	}
 }
+var alignSink int
 `
 
 // TestFuncAlignOption verifies that the -funcalign option changes the function alignment
@@ -1877,8 +1892,6 @@ func TestCheckLinkname(t *testing.T) {
 	testenv.MustHaveGoBuild(t)
 	t.Parallel()
 
-	tmpdir := t.TempDir()
-
 	tests := []struct {
 		src string
 		ok  bool
@@ -1893,6 +1906,7 @@ func TestCheckLinkname(t *testing.T) {
 		// pull linkname of blocked symbol is not ok
 		{"coro.go", false},
 		{"coro_var.go", false},
+		{"coro_var_unused.go", false},
 		// assembly reference is not ok
 		{"coro_asm", false},
 		// pull-only linkname is not ok
@@ -1910,19 +1924,23 @@ func TestCheckLinkname(t *testing.T) {
 		{"badlinkname.go", true},
 	}
 	for _, test := range tests {
-		t.Run(test.src, func(t *testing.T) {
-			t.Parallel()
-			src := "./testdata/linkname/" + test.src
-			exe := filepath.Join(tmpdir, test.src+".exe")
-			cmd := goCmd(t, "build", "-o", exe, src)
-			out, err := cmd.CombinedOutput()
-			if test.ok && err != nil {
-				t.Errorf("build failed unexpectedly: %v:\n%s", err, out)
-			}
-			if !test.ok && err == nil {
-				t.Errorf("build succeeded unexpectedly: %v:\n%s", err, out)
-			}
-		})
+		// Invalid linknames must be rejected with and without DWARF. A later
+		// DWARF error or pclntab panic is not a valid rejection.
+		for _, ldflags := range []string{"", "-w"} {
+			t.Run(test.src+"/ldflags="+ldflags, func(t *testing.T) {
+				t.Parallel()
+				src := "./testdata/linkname/" + test.src
+				exe := filepath.Join(t.TempDir(), "main.exe")
+				cmd := goCmd(t, "build", "-ldflags="+ldflags, "-o", exe, src)
+				out, err := cmd.CombinedOutput()
+				if test.ok && err != nil {
+					t.Errorf("build failed unexpectedly: %v:\n%s", err, out)
+				}
+				if !test.ok && (err == nil || !bytes.Contains(out, []byte("invalid reference to"))) {
+					t.Errorf("want invalid linkname reference, got %v:\n%s", err, out)
+				}
+			})
+		}
 	}
 }
 

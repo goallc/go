@@ -32,6 +32,16 @@ func Equal5Constant(p unsafe.Pointer) bool {
 	// wasm32:`I64Eq` -`.*memequal.*`
 	return memequal(unsafe.Pointer(unsafe.StringData("abcde")), p, 5)
 }
+// LLVM-DAG: define goabiinternal i64 @codegen.compMem1()
+// LLVM-DAG: load i8, ptr getelementptr (i8, ptr @codegen.x8, i64 1)
+// LLVM-DAG: icmp eq i8 {{%.*}}, 7
+// LLVM-DAG: load i64, ptr getelementptr (i8, ptr @codegen.x64, i64 8)
+// LLVM-DAG: icmp eq i64 {{%.*}}, 7
+// LLVM-DAG: define goabiinternal void @codegen.idxInt8({ ptr, i64, i64 } %x
+// LLVM-DAG: icmp ult i64
+// LLVM-DAG: call goabiinternal void @"runtime.goPanicIndex<builtin.{{[0-9]+}}>"
+// LLVM-DAG: define goabiinternal { i64, i1 } @codegen.compMem3(ptr %x, ptr %y)
+// LLVM-DAG: icmp slt i64
 
 var x [2]bool
 var x8 [2]uint8

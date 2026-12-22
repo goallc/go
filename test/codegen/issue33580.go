@@ -9,6 +9,15 @@
 
 package codegen
 
+// LLVM-LABEL: define goabiinternal i64 @codegen.f(i64 %x, i64 %y)
+// LLVM-DAG: and i64 7777777777777777, %x
+// LLVM-DAG: and i64 7777777777777777, %y
+// LLVM-DAG: and i64 8888888888888888, %x
+// LLVM-DAG: and i64 8888888888888888, %y
+// LLVM: mul i64
+// LLVM: mul i64
+// LLVM: mul i64
+
 const (
 	A = 7777777777777777
 	B = 8888888888888888

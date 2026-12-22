@@ -66,6 +66,12 @@ var (
 	vflag int // verbosity
 )
 
+var (
+	goallcLLVMDir     string
+	goallcLLVMLink    string
+	goallcLLVMVersion string
+)
+
 // The known architectures.
 var okgoarch = []string{
 	"386",
@@ -114,6 +120,12 @@ func xinit() {
 	}
 	goroot = filepath.Clean(b)
 	gorootBin = pathf("%s/bin", goroot)
+	goallcLLVMDir = pathf("%s/llvm", goroot)
+	goallcLLVMLink = "dynamic"
+	if gohostos == "windows" {
+		goallcLLVMLink = "static"
+	}
+	goallcLLVMVersion = "23"
 
 	// Don't run just 'go' because the build infrastructure
 	// runs cmd/dist inside go/bin often, and on Windows
@@ -623,6 +635,9 @@ func setup() {
 	}
 }
 
+// goallc need link llvm, so force enable cgo to make bootstrap work.
+var buildGoallc = true
+
 /*
  * Tool building
  */
@@ -631,6 +646,9 @@ func setup() {
 // duplicated here to avoid version skew in the MustLinkExternal function
 // during bootstrapping.
 func mustLinkExternal(goos, goarch string, cgoEnabled bool) bool {
+	if buildGoallc {
+		return true
+	}
 	if cgoEnabled {
 		switch goarch {
 		case "mips", "mipsle", "mips64", "mips64le":
@@ -880,6 +898,7 @@ func timelog(op, name string) {
 // to switch between the host and target configurations when cross-compiling.
 func toolenv() []string {
 	var env []string
+	var goFlags []string
 	if !mustLinkExternal(goos, goarch, false) {
 		// Unless the platform requires external linking,
 		// we disable cgo to get static binaries for cmd/go and cmd/pprof,
@@ -887,15 +906,41 @@ func toolenv() []string {
 		// as the original build system.
 		env = append(env, "CGO_ENABLED=0")
 	}
+	goallcTags := strings.Join(goallcBuildTags(), ",")
+	if goallcLLVMLink == "static" {
+		if goos == "linux" {
+			// The linked pass plugin must retain every archive member, but cgo
+			// rejects linker options from package directives unless they are
+			// explicitly allowed. Keep the exception limited to the two flags
+			// used by pass_plugin_static.go.
+			allow := `^-Wl,--(no-)?whole-archive$`
+			if existing := os.Getenv("CGO_LDFLAGS_ALLOW"); existing != "" {
+				allow = "(" + existing + ")|(" + allow + ")"
+			}
+			env = append(env, "CGO_LDFLAGS_ALLOW="+allow)
+		}
+	}
+	goFlags = append(goFlags, "-tags="+goallcTags)
 	if isRelease || os.Getenv("GO_BUILDER_NAME") != "" {
 		// Add -trimpath for reproducible builds of releases.
 		// Include builders so that -trimpath is well-tested ahead of releases.
 		// Do not include local development, so that people working in the
 		// main branch for day-to-day work on the Go toolchain itself can
 		// still have full paths for stack traces for compiler crashes and the like.
-		env = append(env, "GOFLAGS=-trimpath -ldflags=-w -gcflags=cmd/...=-dwarf=false")
+		goFlags = append(goFlags, "-trimpath", "-ldflags=-w", "-gcflags=cmd/...=-dwarf=false")
+	}
+	if len(goFlags) != 0 {
+		env = append(env, "GOFLAGS="+strings.Join(goFlags, " "))
 	}
 	return env
+}
+
+func goallcBuildTags() []string {
+	tags := []string{"llvm" + goallcLLVMVersion, goallcLLVMLink + "llvm"}
+	if goallcLLVMLink == "static" {
+		tags = append(tags, "goallcplugin")
+	}
+	return tags
 }
 
 var (
@@ -910,7 +955,7 @@ var (
 	// We could install all tools in "cmd", but is unnecessary because we will
 	// remove them in distpack, so instead install the tools that will actually
 	// be included in distpack, which is a superset of toolchain. Not installing
-	// the tools will help us test what happens when the tools aren't present.
+	// unrelated tools helps us test what happens when tools aren't present.
 	toolsToInstall = slices.Concat(binExesIncludedInDistpack, toolsIncludedInDistpack)
 )
 
@@ -933,8 +978,12 @@ func cmdbootstrap() {
 	flag.BoolVar(&force, "force", force, "build even if the port is marked as broken")
 	flag.BoolVar(&noBanner, "no-banner", noBanner, "do not print banner")
 	flag.BoolVar(&noClean, "no-clean", noClean, "print deprecation warning")
+	flag.StringVar(&goallcLLVMDir, "llvm-dir", goallcLLVMDir, "LLVM payload directory (default $GOROOT/llvm)")
+	flag.StringVar(&goallcLLVMLink, "llvm-link", goallcLLVMLink, "LLVM link mode: dynamic or static")
+	flag.StringVar(&goallcLLVMVersion, "llvm-version", goallcLLVMVersion, "LLVM API version: 23")
 
 	xflagparse(0)
+	configureGoallcLLVM()
 
 	distSpan := startSpan("dist bootstrap")
 
@@ -998,6 +1047,7 @@ func cmdbootstrap() {
 
 	setup()
 	writeGeneratedFiles()
+	installGoallcRuntime()
 
 	timelog("build", "toolchain1 and go_bootstrap")
 	checkCC()
@@ -1209,6 +1259,284 @@ func cmdbootstrap() {
 	if debugTrace != "" {
 		writeTrace()
 	}
+}
+
+func configureGoallcLLVM() {
+	if gohostos != "darwin" && gohostos != "linux" && gohostos != "windows" {
+		fatalf("GoALLC LLVM currently supports Darwin, Linux and Windows hosts, not %s", gohostos)
+	}
+	if goallcLLVMVersion != "23" {
+		fatalf("-llvm-version must be 23, not %q", goallcLLVMVersion)
+	}
+	if gohostos == "windows" && (gohostarch != "amd64" || goallcLLVMLink != "static") {
+		fatalf("Windows GoALLC hosts require amd64 and -llvm-link=static")
+	}
+	switch goallcLLVMLink {
+	case "dynamic", "static":
+	default:
+		fatalf("-llvm-link must be dynamic or static, not %q", goallcLLVMLink)
+	}
+
+	absDir, err := filepath.Abs(goallcLLVMDir)
+	if err != nil {
+		fatalf("resolving -llvm-dir %q: %v", goallcLLVMDir, err)
+	}
+	goallcLLVMDir = filepath.Clean(absDir)
+
+	for _, required := range []string{
+		pathf("%s/include/llvm-c/Core.h", goallcLLVMDir),
+		pathf("%s/include/llvm/Config/llvm-config.h", goallcLLVMDir),
+		pathf("%s/lib/cmake/llvm/LLVMConfig.cmake", goallcLLVMDir),
+		pathf("%s/lib/cmake/llvm/AddLLVM.cmake", goallcLLVMDir),
+		pathf("%s/lib/cmake/llvm/LLVMExports.cmake", goallcLLVMDir),
+		pathf("%s/lib/libLLVMCore.a", goallcLLVMDir),
+	} {
+		if _, err := os.Stat(required); err != nil {
+			fatalf("invalid LLVM payload %q: %v", goallcLLVMDir, err)
+		}
+	}
+	for _, required := range []string{
+		goallcLLVMTool("llc"),
+		goallcLLVMTool("llvm-ar"),
+		goallcLLVMTool("llvm-config"),
+	} {
+		if err := requireExecutableFile(required); err != nil {
+			fatalf("invalid LLVM payload %q: %s: %v", goallcLLVMDir, required, err)
+		}
+	}
+	llvmConfig := goallcLLVMTool("llvm-config")
+	prefixOutput, err := exec.Command(llvmConfig, "--prefix").Output()
+	if err != nil {
+		fatalf("running %s --prefix: %v", llvmConfig, err)
+	}
+	prefix := strings.TrimSpace(string(prefixOutput))
+	if !sameGoallcLLVMDirectory(prefix, goallcLLVMDir) {
+		fatalf("invalid LLVM payload %q: llvm-config reports prefix %q; use a complete cmake --install tree instead of combining build-tree bin/lib directories with copied headers", goallcLLVMDir, prefix)
+	}
+	versionOutput, err := exec.Command(llvmConfig, "--version").Output()
+	if err != nil {
+		fatalf("running %s --version: %v", llvmConfig, err)
+	}
+	version := strings.TrimSpace(string(versionOutput))
+	if version != goallcLLVMVersion && !strings.HasPrefix(version, goallcLLVMVersion+".") {
+		fatalf("LLVM payload version is %q; -llvm-version requires %s", version, goallcLLVMVersion)
+	}
+
+	var libraries []string
+	if goallcLLVMLink == "dynamic" && gohostos == "darwin" {
+		libraries, _ = filepath.Glob(pathf("%s/lib/libLLVM*.dylib", goallcLLVMDir))
+	} else if goallcLLVMLink == "dynamic" {
+		libraries, _ = filepath.Glob(pathf("%s/lib/libLLVM*.so*", goallcLLVMDir))
+	}
+	if goallcLLVMLink == "dynamic" && len(libraries) == 0 {
+		fatalf("LLVM payload %q has no %s library", goallcLLVMDir, goallcLLVMLink)
+	}
+	for _, library := range libraries {
+		if _, err := os.Stat(library); err != nil {
+			fatalf("invalid LLVM library %q: %v", library, err)
+		}
+	}
+	ensureGoallcPassPlugin()
+
+	bindingDir := pathf("%s/src/cmd/vendor/github.com/goallc/go-llvm", goroot)
+	configureGoallcLLVMPayloadLink(bindingDir)
+	if goallcLLVMLink == "static" {
+		buildGoallcLLVMStaticArchive(bindingDir, llvmConfig, version)
+	}
+	writeGoallcLLVMPayloadConfig()
+}
+
+func sameGoallcLLVMDirectory(a, b string) bool {
+	resolve := func(path string) string {
+		path, err := filepath.Abs(path)
+		if err != nil {
+			return ""
+		}
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			path = resolved
+		}
+		return filepath.Clean(path)
+	}
+	a = resolve(a)
+	b = resolve(b)
+	return a != "" && (a == b || gohostos == "windows" && strings.EqualFold(a, b))
+}
+
+func configureGoallcLLVMPayloadLink(bindingDir string) {
+	link := pathf("%s/llvm", bindingDir)
+	if gohostos == "windows" {
+		// Creating symlinks requires a privilege or Developer Mode on Windows.
+		// Keep an owned copy of just the headers needed by cgo instead.
+		if err := copyGoallcLLVMHeaders(link, goallcLLVMDir); err != nil {
+			fatalf("preparing LLVM binding headers: %v", err)
+		}
+		return
+	}
+	if info, err := os.Lstat(link); err == nil {
+		if info.Mode()&os.ModeSymlink == 0 {
+			fatalf("LLVM binding payload path %q exists and is not a symlink", link)
+		}
+		if target, err := os.Readlink(link); err == nil && target == goallcLLVMDir {
+			return
+		}
+	} else if !os.IsNotExist(err) {
+		fatalf("examining LLVM binding payload path %q: %v", link, err)
+	}
+
+	temporaryLink := fmt.Sprintf("%s.tmp.%d", link, os.Getpid())
+	if _, err := os.Lstat(temporaryLink); err == nil {
+		fatalf("temporary LLVM binding payload path already exists: %s", temporaryLink)
+	} else if !os.IsNotExist(err) {
+		fatalf("examining temporary LLVM binding payload path %q: %v", temporaryLink, err)
+	}
+	if err := os.Symlink(goallcLLVMDir, temporaryLink); err != nil {
+		fatalf("creating LLVM binding payload symlink: %v", err)
+	}
+	if err := os.Rename(temporaryLink, link); err != nil {
+		os.Remove(temporaryLink)
+		fatalf("installing LLVM binding payload symlink: %v", err)
+	}
+}
+
+var goallcLLVMStaticComponents = []string{
+	"core",
+	"analysis",
+	"bitreader",
+	"bitwriter",
+	"irreader",
+	"linker",
+	"passes",
+	"plugins",
+	"all-targets",
+	"executionengine",
+	"mcjit",
+	"interpreter",
+	"target",
+}
+
+func buildGoallcLLVMStaticArchive(bindingDir, llvmConfig, version string) {
+	llvmAR := goallcLLVMTool("llvm-ar")
+	if _, err := os.Stat(llvmAR); err != nil {
+		fatalf("static LLVM linking requires %s: %v", llvmAR, err)
+	}
+
+	// --libnames avoids splitting an installed prefix containing spaces.
+	archives := strings.Fields(llvmConfigOutput(llvmConfig, "--link-static", "--libnames"))
+	for i, name := range archives {
+		archives[i] = filepath.Join(goallcLLVMDir, "lib", name)
+	}
+	if len(archives) == 0 {
+		fatalf("%s returned no static component archives", llvmConfig)
+	}
+	for _, library := range strings.Fields(llvmConfigOutput(llvmConfig, "--link-static", "--system-libs")) {
+		if isGoallcLLVMSystemLibrary(library) {
+			continue
+		}
+		archive := goallcLLVMStaticSystemArchive(library)
+		if archive == "" {
+			fatalf("unsupported LLVM static system library %q; provide its static archive in %s/lib", library, goallcLLVMDir)
+		}
+		archives = append(archives, archive)
+	}
+
+	var stamp strings.Builder
+	fmt.Fprintf(&stamp, "version=%s\ncomponents=%s\n", version, strings.Join(goallcLLVMStaticComponents, ","))
+	for _, archive := range archives {
+		if strings.ContainsAny(archive, "\"\r\n;*") {
+			fatalf("LLVM static archive path contains MRI control characters: %q", archive)
+		}
+		info, err := os.Stat(archive)
+		if err != nil {
+			fatalf("invalid LLVM static archive %q: %v", archive, err)
+		}
+		fmt.Fprintf(&stamp, "%s\t%d\t%d\n", archive, info.Size(), info.ModTime().UnixNano())
+	}
+
+	output := pathf("%s/libLLVMGoALLC.a", bindingDir)
+	if strings.ContainsAny(output, "\"\r\n;*") {
+		fatalf("Go root path contains MRI control characters: %q", goroot)
+	}
+	stampFile := output + ".stamp"
+	if oldStamp, err := os.ReadFile(stampFile); err == nil && string(oldStamp) == stamp.String() {
+		if info, err := os.Stat(output); err == nil && info.Size() != 0 {
+			return
+		}
+	}
+
+	temporary := fmt.Sprintf("%s.tmp.%d", output, os.Getpid())
+	xremove(temporary)
+	var mri strings.Builder
+	fmt.Fprintf(&mri, "CREATE \"%s\"\n", temporary)
+	for _, archive := range archives {
+		fmt.Fprintf(&mri, "ADDLIB \"%s\"\n", archive)
+	}
+	mri.WriteString("SAVE\nEND\n")
+
+	cmd := exec.Command(llvmAR, "-M")
+	cmd.Stdin = strings.NewReader(mri.String())
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		xremove(temporary)
+		fatalf("merging LLVM static archives: %v", err)
+	}
+	if err := os.Rename(temporary, output); err != nil {
+		xremove(temporary)
+		fatalf("installing LLVM static archive: %v", err)
+	}
+	writefile(stamp.String(), stampFile, writeSkipSame)
+}
+
+func llvmConfigOutput(llvmConfig string, options ...string) string {
+	args := append([]string{}, options...)
+	args = append(args, goallcLLVMStaticComponents...)
+	output, err := exec.Command(llvmConfig, args...).CombinedOutput()
+	if err != nil {
+		fatalf("running %s %s: %v\n%s", llvmConfig, strings.Join(args, " "), err, output)
+	}
+	return string(output)
+}
+
+func isGoallcLLVMSystemLibrary(library string) bool {
+	allowed := map[string]bool{
+		"-lm":        true,
+		"-ldl":       true,
+		"-lpthread":  true,
+		"-lrt":       true,
+		"-lpsapi":    true,
+		"-lshell32":  true,
+		"-lole32":    true,
+		"-luuid":     true,
+		"-ladvapi32": true,
+		"-lws2_32":   true,
+		"-lntdll":    true,
+	}
+	return allowed[library]
+}
+
+func goallcLLVMStaticSystemArchive(library string) string {
+	if !strings.HasPrefix(library, "-l") || len(library) == 2 {
+		if filepath.Ext(library) == ".a" {
+			// llvm-config may retain the dependency's build-time absolute path.
+			// Installed payloads carry the matching archive beside LLVM's libs.
+			path := filepath.Join(goallcLLVMDir, "lib", filepath.Base(library))
+			if isFile(path) {
+				return path
+			}
+		}
+		return ""
+	}
+	name := strings.TrimPrefix(library, "-l")
+	filename := "lib" + name + ".a"
+	if path := pathf("%s/lib/%s", goallcLLVMDir, filename); isFile(path) {
+		return path
+	}
+	return ""
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 func wrapperPathFor(goos, goarch string) string {

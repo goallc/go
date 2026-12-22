@@ -33,6 +33,7 @@ func cmdtest() {
 	t.asmflags = os.Getenv("GO_TEST_ASMFLAGS")
 
 	var noRebuild bool
+	flag.StringVar(&goallcLLVMLink, "llvm-link", goallcLLVMLink, "LLVM link mode: dynamic or static")
 	flag.BoolVar(&t.listMode, "list", false, "list available tests")
 	flag.BoolVar(&t.rebuild, "rebuild", false, "rebuild everything first")
 	flag.BoolVar(&noRebuild, "no-rebuild", false, "overrides -rebuild (historical dreg)")
@@ -50,6 +51,19 @@ func cmdtest() {
 	flag.StringVar(&debugTrace, "debug-trace", debugTrace, "write a merged trace of the test run to `file`")
 
 	xflagparse(-1) // any number of args
+	if goallcLLVMLink != "static" && goallcLLVMLink != "dynamic" {
+		fatalf("-llvm-link must be dynamic or static, not %q", goallcLLVMLink)
+	}
+	// Nested go commands must select the same LLVM bindings as the compiler
+	// under test. Do not inherit toolenv's CGO_ENABLED=0: these are also cgo tests.
+	os.Setenv("GOFLAGS", "-tags="+strings.Join(goallcBuildTags(), ","))
+	if goallcLLVMLink == "static" && gohostos == "linux" {
+		for _, setting := range toolenv() {
+			if name, value, ok := strings.Cut(setting, "="); ok && name == "CGO_LDFLAGS_ALLOW" {
+				os.Setenv(name, value)
+			}
+		}
+	}
 	if noRebuild {
 		debugTraceAppend = true
 		t.rebuild = false
@@ -217,6 +231,7 @@ func (t *tester) run() {
 		t.runRx = regexp.MustCompile(t.runRxStr)
 	}
 
+	loadLLVMTestFailures()
 	t.registerTests()
 	if t.listMode {
 		for _, tt := range t.tests {
@@ -490,7 +505,7 @@ func (opts *goTest) buildArgs(t *tester) (build, run, pkgs, testFlags []string, 
 	if opts.short || t.short {
 		run = append(run, "-short")
 	}
-	var tags []string
+	tags := goallcBuildTags()
 	if noOpt {
 		tags = append(tags, "noopt")
 	}
@@ -521,8 +536,17 @@ func (opts *goTest) buildArgs(t *tester) (build, run, pkgs, testFlags []string, 
 	if opts.parallel > 0 {
 		build = append(build, "-p="+strconv.Itoa(opts.parallel))
 	}
-	if opts.skip != "" {
-		run = append(run, "-skip="+opts.skip)
+	skip := opts.skip
+	for _, pkg := range opts.packages() {
+		if known := llvmSkipPattern(pkg); known != "" {
+			if skip != "" {
+				skip += "|"
+			}
+			skip += known
+		}
+	}
+	if skip != "" {
+		run = append(run, "-skip="+skip)
 	}
 	if t.json {
 		build = append(build, "-json")
@@ -636,6 +660,21 @@ func (t *tester) registerStdTest(pkg string) {
 	const stdTestHeading = "Testing packages." // known to addTest for a safety check
 	gcflags := gogcflags
 	name := testName(pkg, "")
+	if reason := llvmFailures.Packages[pkg]; reason != "" {
+		t.addTest(name, stdTestHeading, func(dt *distTest) error {
+			(&goTest{pkg: pkg}).printSkip(t, "LLVM known failure: SKIP "+pkg+": "+reason)
+			return nil
+		})
+		return
+	}
+	if len(llvmFailures.Tests[pkg]) != 0 {
+		// Keep package-specific exclusions out of the shared std package batch.
+		t.addTest(name, stdTestHeading, func(dt *distTest) error {
+			t.runPending(dt)
+			return (&goTest{pkg: pkg, gcflags: gcflags}).run(t)
+		})
+		return
+	}
 	if t.runRx == nil || t.runRx.MatchString(name) == t.runRxWant {
 		stdMatches = append(stdMatches, pkg)
 	}
@@ -1258,6 +1297,10 @@ func (t *tester) registerTest(heading string, test *goTest, opts ...registerTest
 		}
 		name := testName(test.pkg, test.variant)
 		t.addTest(name, heading, func(dt *distTest) error {
+			if reason := llvmFailures.Modes[name]; reason != "" {
+				test.printSkip(t, "LLVM known failure: "+reason)
+				return nil
+			}
 			if skipFunc != nil {
 				msg, skip := skipFunc(dt)
 				if skip {

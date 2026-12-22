@@ -1170,6 +1170,9 @@ func loadobjfile(ctxt *Link, lib *sym.Library) {
 		// Skip other special (non-object-file) sections that
 		// build tools may have added. Such sections must have
 		// short names so that the suffix is not truncated.
+		if arhdr.name == "__.LLVMBC" {
+			Exitf("%s: LLVM bitcode archive requires an LTO-capable linker", lib.File)
+		}
 		if len(arhdr.name) < 16 {
 			if ext := filepath.Ext(arhdr.name); ext != ".o" && ext != ".syso" {
 				continue
@@ -1889,6 +1892,15 @@ func (ctxt *Link) hostlink() {
 	}
 
 	if ctxt.IsWindows() {
+		// MinGW LLD otherwise emits a CodeView identifier hashed from the
+		// complete image, including Go's action ID. That identifier changes
+		// the content ID even when a self-hosted compiler is otherwise
+		// identical, so bootstrap's cache consistency check cannot converge.
+		// Go already carries its own build ID, as on ELF.
+		const noBuildID = "-Wl,--build-id=none"
+		if linkerFlagSupported(ctxt.Arch, ctxt.extld(), altLinker, noBuildID) {
+			argv = append(argv, noBuildID)
+		}
 		// Suppress generation of the PE file header timestamp,
 		// so as to avoid spurious build ID differences between
 		// linked binaries that are otherwise identical other than

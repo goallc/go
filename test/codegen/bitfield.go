@@ -6,6 +6,12 @@
 
 package codegen
 
+// LLVM-DAG: define goabiinternal i64 @codegen.shift(i32 %x, i16 %y, i8 %z)
+// LLVM-DAG: ret i64 0
+// LLVM-DAG: define goabiinternal { i32, i32, i32 } @codegen.rev16w(i32 %c)
+// LLVM-DAG: lshr i32 {{%.*}}, 8
+// LLVM-DAG: shl i32 {{%.*}}, 8
+
 // This file contains codegen tests related to bit field
 // insertion/extraction simplifications/optimizations.
 

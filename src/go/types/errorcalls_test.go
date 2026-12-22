@@ -23,7 +23,7 @@ const (
 // errorfMinArgCount arguments (otherwise we should use check.error)
 // and use balanced parentheses/brackets.
 func TestErrorCalls(t *testing.T) {
-	files, err := pkgFiles(testFSet, ".")
+	files, err := pkgFiles(t, testFSet, ".")
 	if err != nil {
 		t.Fatal(err)
 	}

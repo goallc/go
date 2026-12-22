@@ -26,6 +26,8 @@ import (
 // This package compiles each Func independently.
 // Funcs are single-use; a new Func must be created for every compiled function.
 type Func struct {
+	LLVMWriteBarrierFlags map[ID]uint8 // Go proofs: bit 0 omits old, bit 1 omits new
+
 	Config *Config     // architecture information
 	Cache  *Cache      // re-usable cache
 	Fe     Frontend    // frontend state associated with this Func, callbacks into compiler frontend
@@ -55,6 +57,11 @@ type Func struct {
 	dumpFileSeq uint8 // the sequence numbers of dump file. (%s_%02d__%s.dump", funcname, dumpFileSeq, phaseName)
 	IsPgoHot    bool
 	DeferReturn *Block // avoid creating more than one deferreturn if there's multiple calls to deferproc-etc.
+	// OpenDeferBits and OpenDeferSlots identify the stack state interpreted by
+	// runtime's open-coded defer unwinder. LLVM lowering consumes these names
+	// before its independent frame layout replaces the native FrameOffset order.
+	OpenDeferBits  *ir.Name
+	OpenDeferSlots []*ir.Name
 
 	// WasmStructure is the function's Wasm structured control flow, set by
 	// the "wasm structure" pass under GOARCH=wasm with GOWASM=stackswitch,

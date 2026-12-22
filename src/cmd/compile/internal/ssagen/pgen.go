@@ -22,6 +22,7 @@ import (
 	"cmd/compile/internal/ssa"
 	"cmd/compile/internal/ssa/ssadebug"
 	"cmd/compile/internal/ssa/ssaop"
+	"cmd/compile/internal/typecheck"
 	"cmd/compile/internal/types"
 	"cmd/internal/obj"
 	"cmd/internal/objabi"
@@ -303,7 +304,28 @@ const maxStackSize = 1 << 30
 // and flushes that plist to machine code.
 // worker indicates which of the backend workers is doing the processing.
 func Compile(ssacompiler ssa.Compiler, fn *ir.Func, worker int, profile *pgoir.Profile) {
+	if base.Flag.EnableLLVM {
+		// LLVM IR emission consumes the function's linker markers during
+		// buildssa; the native path adds them after assembly below.
+		fieldtrack(fn.LSym, fn.FieldTrack)
+	}
 	f, htmlWriter := buildssa(ssacompiler, fn, worker, inline.IsPgoHotFunc(fn, profile) || inline.HasPgoHotInline(fn))
+	if base.Flag.EnableLLVM {
+		// LLVM owns local frame allocation, but the incoming argument/result
+		// area is fixed by the Go ABI and has the same size limit.
+		if f.OwnAux.ArgWidth() >= maxStackSize {
+			largeStackFramesMu.Lock()
+			largeStackFrames = append(largeStackFrames, largeStack{args: f.OwnAux.ArgWidth(), pos: fn.Pos()})
+			largeStackFramesMu.Unlock()
+		}
+		// The in-process backend replaces native code generation. ssa.Compile
+		// has already emitted LLVM IR; genssa would consume native
+		// register-allocation state and emit a second _go_.o member.
+		// TODO(goallc): Enforce runtime //go:nowritebarrier(rec) against the
+		// finalized LLVM IR call graph in an LLVM pass. Do not approximate it
+		// by scanning SSA after LLVM IR emission.
+		return
+	}
 	// Note: check arg size to fix issue 25507.
 	if f.Frontend().(*ssafn).stksize >= maxStackSize || f.OwnAux.ArgWidth() >= maxStackSize {
 		largeStackFramesMu.Lock()
@@ -352,6 +374,25 @@ func RegisterMapInitLsym(s *obj.LSym) {
 		globalMapInitLsyms = make(map[*obj.LSym]struct{})
 	}
 	globalMapInitLsyms[s] = struct{}{}
+}
+
+// EmitLLVMMapInitMetadata carries the same outlined-init relationships used by
+// weakenGlobalMapInitRelocs to LLVM, where instruction offsets are not known
+// until object emission.
+func EmitLLVMMapInitMetadata() {
+	if len(globalMapInitLsyms) == 0 || base.Debug.WrapGlobalMapCtl == 1 {
+		return
+	}
+	targets := make([]*obj.LSym, 0, len(globalMapInitLsyms))
+	for target := range globalMapInitLsyms {
+		targets = append(targets, target)
+	}
+	sort.Slice(targets, func(i, j int) bool { return targets[i].Name < targets[j].Name })
+	for _, fn := range typecheck.Target.Funcs {
+		if fn.IsPackageInit() {
+			ssa.SetLLVMWeakCallTargets(fn.LSym, targets)
+		}
+	}
 }
 
 // weakenGlobalMapInitRelocs walks through all of the relocations on a

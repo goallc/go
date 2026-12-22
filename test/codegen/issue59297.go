@@ -6,6 +6,14 @@
 
 package codegen
 
+// LLVM-LABEL: define goabiinternal void @codegen.f(i64 %x, i64 %y, ptr %p)
+// LLVM: call goabiinternal void @codegen.h(i64 8, i64 %x)
+// LLVM: icmp eq ptr %p, null
+// LLVM: br i1 {{%.*}}, label %{{.*}}.nil, label %{{.*}}.notnil
+// LLVM: call goabiinternal void @runtime.panicmem()
+// LLVM-NEXT: unreachable
+// LLVM: store i64 %y, ptr %p, align 8
+
 func f(x, y int, p *int) {
 	// amd64:`MOVQ AX, BX`
 	h(8, x)

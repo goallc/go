@@ -43,6 +43,7 @@ import (
 )
 
 var (
+	llvmCodegen    = flag.Bool("llvm_codegen", true, "check LLVM codegen with FileCheck; set false with GO_GCFLAGS=-enablellvm=false for native assembly checks")
 	allCodegen     = flag.Bool("all_codegen", defaultAllCodeGen(), "run all goos/goarch for codegen")
 	runSkips       = flag.Bool("run_skips", false, "run skipped tests (ignore skip and build tags)")
 	linkshared     = flag.Bool("linkshared", false, "")
@@ -481,7 +482,7 @@ func (ctxt *context) match(name string) bool {
 // This must match the flags used for building the standard library,
 // or else the commands will rebuild any needed packages (like runtime)
 // over and over.
-func (test) goGcflags() string {
+func (t test) goGcflags() string {
 	return "-gcflags=all=" + os.Getenv("GO_GCFLAGS")
 }
 
@@ -490,6 +491,31 @@ func (test) goGcflagsIsEmpty() bool {
 }
 
 var errTimeout = errors.New("command exceeded time limit")
+
+func parseTestRecipe(src string) (string, []string, error) {
+	// The execution recipe is contained in a comment in the first non-empty
+	// line that is not a build constraint.
+	var recipe string
+	for recipeSrc := src; recipe == "" && recipeSrc != ""; {
+		var line string
+		line, recipeSrc, _ = strings.Cut(recipeSrc, "\n")
+		if constraint.IsGoBuild(line) || constraint.IsPlusBuild(line) {
+			continue
+		}
+		recipe = strings.TrimSpace(strings.TrimPrefix(line, "//"))
+	}
+	if recipe == "" {
+		return "", nil, errors.New("execution recipe not found")
+	}
+	fields, err := splitQuoted(recipe)
+	if err != nil {
+		return "", nil, fmt.Errorf("invalid test recipe: %w", err)
+	}
+	if len(fields) == 0 {
+		return "", nil, errors.New("execution recipe not found")
+	}
+	return recipe, fields, nil
+}
 
 // run runs the test case.
 //
@@ -509,43 +535,26 @@ func (t test) run() error {
 	}
 	src := string(srcBytes)
 
-	// Execution recipe is contained in a comment in
-	// the first non-empty line that is not a build constraint.
-	var action string
-	for actionSrc := src; action == "" && actionSrc != ""; {
-		var line string
-		line, actionSrc, _ = strings.Cut(actionSrc, "\n")
-		if constraint.IsGoBuild(line) || constraint.IsPlusBuild(line) {
-			continue
-		}
-		action = strings.TrimSpace(strings.TrimPrefix(line, "//"))
-	}
-	if action == "" {
-		t.Fatalf("execution recipe not found in GOROOT/test/%s", t.goFileName())
+	recipe, fields, err := parseTestRecipe(src)
+	if err != nil {
+		t.Fatalf("%v in GOROOT/test/%s", err, t.goFileName())
 	}
 
 	// Check for build constraints only up to the actual code.
 	header, _, ok := strings.Cut(src, "\npackage")
 	if !ok {
-		header = action // some files are intentionally malformed
+		header = recipe // some files are intentionally malformed
 	}
 	if ok, why := shouldTest(header, goos, goarch); !ok {
 		t.Skip(why)
 	}
+	action, args := fields[0], fields[1:]
 
-	var args, flags, runenv []string
+	var flags, runenv []string
 	var tim int
 	wantError := false
 	wantAuto := false
 	singlefilepkgs := false
-	f, err := splitQuoted(action)
-	if err != nil {
-		t.Fatal("invalid test recipe:", err)
-	}
-	if len(f) > 0 {
-		action = f[0]
-		args = f[1:]
-	}
 
 	// TODO: Clean up/simplify this switch statement.
 	switch action {
@@ -738,6 +747,9 @@ func (t test) run() error {
 		panic("unreachable")
 
 	case "asmcheck":
+		if *llvmCodegen {
+			return runLLVMCodegenTest(t.T, long, flags, runenv)
+		}
 		// Compile Go file and match the generated assembly
 		// against a set of regexps in comments.
 		ops := t.wantedAsmOpcodes(long)
@@ -1119,6 +1131,7 @@ func (t test) run() error {
 		if *linkshared {
 			cmd = append(cmd, "-linkshared")
 		}
+		cmd = append(cmd, flags...)
 		cmd = append(cmd, t.goFileName())
 		out, err := runcmd(append(cmd, args...)...)
 		if err != nil {
@@ -1132,6 +1145,7 @@ func (t test) run() error {
 		if *linkshared {
 			cmd = append(cmd, "-linkshared")
 		}
+		cmd = append(cmd, flags...)
 		cmd = append(cmd, tfile)
 		out, err = runcmd(cmd...)
 		if err != nil {
@@ -1642,6 +1656,12 @@ func (t test) wantedAsmOpcodes(fn string) asmChecks {
 		matches := rxAsmComment.FindStringSubmatch(line)
 		code, cmt := matches[1], matches[2]
 
+		// LLVM codegen checks use FileCheck directives in the same source
+		// files. They are not architecture specifications for asmcheck.
+		if code == "" && isLLVMFileCheckDirective(cmt) {
+			continue
+		}
+
 		// Keep comments pending in the comment variable until
 		// we find a line that contains some code.
 		comment += " " + cmt
@@ -1766,6 +1786,15 @@ func (t test) wantedAsmOpcodes(fn string) asmChecks {
 	}
 
 	return ops
+}
+
+func isLLVMFileCheckDirective(comment string) bool {
+	comment = strings.TrimSpace(comment)
+	if !strings.HasPrefix(comment, "LLVM") {
+		return false
+	}
+	suffix := strings.TrimPrefix(comment, "LLVM")
+	return strings.HasPrefix(suffix, ":") || strings.HasPrefix(suffix, "-")
 }
 
 func (t test) asmCheck(outStr string, fn string, env buildEnv, fullops map[string][]wantedAsmOpcode) error {

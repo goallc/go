@@ -182,6 +182,7 @@ func InitConfig(config *ssa.Config) {
 	ir.Syms.X86HasFMA = typecheck.LookupRuntimeVar("x86HasFMA")                       // bool
 	ir.Syms.X86HasPOPCNT = typecheck.LookupRuntimeVar("x86HasPOPCNT")                 // bool
 	ir.Syms.X86HasSSE41 = typecheck.LookupRuntimeVar("x86HasSSE41")                   // bool
+	ir.Syms.GoALLCCPUFeatures = typecheck.LookupRuntimeVar("goallcCPUFeatures")       // uint64
 	ir.Syms.ARMHasVFPv4 = typecheck.LookupRuntimeVar("armHasVFPv4")                   // bool
 	ir.Syms.ARM64HasATOMICS = typecheck.LookupRuntimeVar("arm64HasATOMICS")           // bool
 	ir.Syms.Loong64HasLAMCAS = typecheck.LookupRuntimeVar("loong64HasLAMCAS")         // bool
@@ -457,6 +458,7 @@ func buildssa(compiler ssa.Compiler, fn *ir.Func, worker int, isPgoHot bool) (*s
 		deferBitsTemp := typecheck.TempAt(src.NoXPos, s.curfn, types.Types[types.TUINT8])
 		deferBitsTemp.SetAddrtaken(true)
 		s.deferBitsTemp = deferBitsTemp
+		s.f.OpenDeferBits = deferBitsTemp
 		// For this value, AuxInt is initialized to zero by default
 		startDeferBits := s.entryNewValue0(ssaop.OpConst8, types.Types[types.TUINT8])
 		s.vars[deferBitsVar] = startDeferBits
@@ -504,6 +506,14 @@ func buildssa(compiler ssa.Compiler, fn *ir.Func, worker int, isPgoHot bool) (*s
 	}
 
 	s.f.OwnAux = ssa.OwnAuxCall(fn.LSym, params)
+	if base.Flag.EnableLLVM && (fn.Type().NumRecvs() != 0 || fn.Type().NumParams() != 0) {
+		// The native backend emits this from genssa, which the LLVM backend
+		// deliberately skips. Build the same frontend-owned description before
+		// LLVM IR emission so the GoObj writer can attach it to the function.
+		x := EmitArgInfo(fn, params)
+		x.Set(obj.AttrContentAddressable, true)
+		fn.LSym.Func().ArgInfo = x
+	}
 
 	// Populate SSAable arguments.
 	for _, n := range fn.Dcl {
@@ -608,8 +618,19 @@ func buildssa(compiler ssa.Compiler, fn *ir.Func, worker int, isPgoHot bool) (*s
 	// Main call to ssa package to compile function
 	compiler.Compile(s.f, htmlWriter)
 
+	if base.Flag.EnableLLVM {
+		// LLVM has emitted the function and owns its frame and parameter
+		// spills. Native AllocFrame requires native register allocation.
+		// ABI analysis and ArgInfo generation above, and package-level Go
+		// data emission after function compilation, are still required.
+		return s.f, htmlWriter
+	}
+
 	fe.AllocFrame(s.f)
 
+	// Native code generation consumes open-defer metadata from the ordinary
+	// linker object. Both LLVM code-generation paths instead carry the defer
+	// contract through LLVM IR and the GoALLC pre-codegen pipeline.
 	if len(s.openDefers) != 0 {
 		s.emitOpenDeferInfo()
 	}
@@ -4925,6 +4946,7 @@ func (s *state) openDeferSave(t *types.Type, val *ssa.Value) *ssa.Value {
 	temp := typecheck.TempAt(pos.WithNotStmt(), s.curfn, t)
 	temp.SetOpenDeferSlot(true)
 	temp.SetFrameOffset(int64(len(s.openDefers))) // so cmpstackvarlt can order them
+	s.f.OpenDeferSlots = append(s.f.OpenDeferSlots, temp)
 	var addrTemp *ssa.Value
 	// Use OpVarLive to make sure stack slot for the closure is not removed by
 	// dead-store elimination

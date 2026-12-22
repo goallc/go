@@ -25,6 +25,7 @@ import (
 	"cmd/compile/internal/rewriteresults"
 	"cmd/compile/internal/rttype"
 	"cmd/compile/internal/slice"
+	"cmd/compile/internal/ssa"
 	"cmd/compile/internal/ssacompile"
 	"cmd/compile/internal/ssagen"
 	"cmd/compile/internal/staticinit"
@@ -87,6 +88,18 @@ func Main(archInit func(*ssagen.ArchInfo)) {
 
 	base.DebugSSA = ssacompile.PhaseOption
 	base.ParseFlags()
+	if base.Flag.LLVMLTO && (!base.Flag.EnableLLVM || base.Flag.N != 0 || base.Flag.LLVMOptPasses != "auto" ||
+		base.Flag.LinkObj != "" || *base.Flag.Dynlink || *base.Flag.LinkShared ||
+		base.Flag.Race || base.Flag.MSan || base.Flag.ASan) {
+		base.Errorf("-llvm-lto requires LLVM, optimization, the default pipeline, and a combined archive without sanitizers or dynamic Go linking")
+		base.ErrorExit()
+	}
+	if base.Flag.LLVMPGO != "" && !base.Flag.EnableLLVM {
+		base.Fatalf("-llvm-pgo requires -enablellvm")
+	}
+	if !base.Flag.EnableLLVM && (base.Flag.LLVMKeepIR || base.Flag.LLVMOptPasses != "auto") {
+		base.Fatalf("LLVM backend options require -enablellvm")
+	}
 
 	if flagGCStart := base.Debug.GCStart; flagGCStart > 0 || // explicit flags overrides environment variable disable of GC boost
 		os.Getenv("GOGC") == "" && os.Getenv("GOMEMLIMIT") == "" && base.Flag.LowerC != 1 { // explicit GC knobs or no concurrency implies default heap
@@ -172,6 +185,7 @@ func Main(archInit func(*ssagen.ArchInfo)) {
 		symABIs.ReadSymABIs(base.Flag.SymABIs)
 	}
 
+	base.Flag.Cfg.ASan = base.Flag.ASan
 	if objabi.LookupPkgSpecial(base.Ctxt.Pkgpath).NoInstrument {
 		base.Flag.Race = false
 		base.Flag.MSan = false
@@ -320,7 +334,9 @@ func Main(archInit func(*ssagen.ArchInfo)) {
 	dumpexport()
 
 	reflectdata.WriteBasicTypes()
-
+	if base.Flag.EnableLLVM {
+		ssa.InitModule(types.LocalPkg)
+	}
 	// Compile top-level declarations.
 	//
 	// There are cyclic dependencies between all of these phases, so we
@@ -394,16 +410,36 @@ func Main(archInit func(*ssagen.ArchInfo)) {
 		staticinit.AddKeepRelocations()
 	}
 
-	// Write object data to disk.
+	// Write object data to disk. When LLVM replaces native code generation,
+	// dumpdata still prepares reflect/type linker data as LSyms, then the
+	// in-process backend lowers that closure into its module.
 	base.Timer.Start("be", "dumpobj")
-	dumpdata()
-	base.Ctxt.NumberSyms()
-	dumpobj()
+	if base.Flag.EnableLLVM {
+		// Report ABI-sized frames before LLVM attempts machine code emission.
+		ssagen.CheckLargeStacks()
+		base.ExitIfErrors()
+		dumpdata()
+		ssagen.EmitLLVMMapInitMetadata()
+		ssa.LowerGoObjData()
+		// Assign the same package, content-addressable, and non-package
+		// identities that the native object writer uses. LLVM data lowering
+		// carries content hashes into GoObj so the linker can coalesce type
+		// descriptors and itabs across packages.
+		base.Ctxt.NumberSyms()
+		ssa.FinalizeGoObjSymbolMetadata()
+		dumpobj()
+	} else {
+		dumpdata()
+		base.Ctxt.NumberSyms()
+		dumpobj()
+	}
 	if base.Flag.AsmHdr != "" {
 		dumpasmhdr()
 	}
 
-	ssagen.CheckLargeStacks()
+	if !base.Flag.EnableLLVM {
+		ssagen.CheckLargeStacks()
+	}
 
 	if len(compilequeue) != 0 {
 		base.Fatalf("%d uncompiled functions", len(compilequeue))

@@ -30,6 +30,17 @@ const (
 )
 
 var (
+	// goallcCPUFeatures is the immutable CPU-feature snapshot consumed by
+	// GoALLC-generated function multiversion dispatchers. Keep the bit numbers
+	// in sync with src/cmd/llvmplugin/GoALLCCPUFeatures.def.
+	//
+	// cpuinit assigns the initialized bit together with the effective feature
+	// bits after internal/cpu has applied GODEBUG overrides. Runtime startup is
+	// single-threaded here, and the snapshot is immutable afterwards. A resolver
+	// that runs before cpuinit must use its baseline implementation and must not
+	// cache that choice.
+	goallcCPUFeatures uint64
+
 	// Set in runtime.cpuinit.
 	// TODO: deprecate these; use internal/cpu directly.
 	x86HasAVX    bool

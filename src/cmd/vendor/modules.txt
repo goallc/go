@@ -1,3 +1,6 @@
+# github.com/goallc/go-llvm v0.0.0-20261122074356-143f880f20f0
+## explicit; go 1.24
+github.com/goallc/go-llvm
 # github.com/google/pprof v0.0.0-20261118010117-084b33a85f63
 ## explicit; go 1.26.0
 github.com/google/pprof/driver

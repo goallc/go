@@ -1,0 +1,685 @@
+// Copyright 2026 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package testdir_test
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"internal/testenv"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// TestLLVMReflectMethodInline leaves a dynamic reflection lookup for LLVM to
+// inline. Its linker reachability fact must follow the lookup into the caller.
+func TestLLVMReflectMethodInline(t *testing.T) {
+	testenv.MustHaveGoBuild(t)
+	testenv.MustHaveCGO(t)
+	switch runtime.GOOS + "/" + runtime.GOARCH {
+	case "darwin/arm64", "linux/amd64", "linux/arm64", "windows/amd64":
+	default:
+		t.Skip("LLVM GoObj is not configured for this platform")
+	}
+	goTool = testenv.GoToolPath(t)
+	configureLLVMTestToolchain(t)
+	exe := filepath.Join(t.TempDir(), "reflect-method-inline")
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
+	source := filepath.Join(runtime.GOROOT(), "test", "llvm_reflect_method_inline.go")
+	cmd := testenv.Command(t, goTool, "build", "-gcflags=-l", "-o", exe, source)
+	cmd.Env = append(os.Environ(), "GOENV=off", "GOFLAGS=", "GOWORK=off", "GOTOOLCHAIN=local")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("LLVM reflection executable build failed: %v\n%s", err, out)
+	}
+	out, err := testenv.Command(t, goTool, "tool", "nm", exe).CombinedOutput()
+	if err != nil {
+		t.Fatalf("inspecting LLVM reflection executable: %v\n%s", err, out)
+	}
+	for _, name := range []string{"main.lookupReflected", "main.nestedLookup"} {
+		if bytes.Contains(out, []byte(" T "+name+"\n")) {
+			t.Fatalf("LLVM did not inline reflection helper %s", name)
+		}
+	}
+	if out, err := testenv.Command(t, exe).CombinedOutput(); err != nil {
+		t.Fatalf("LLVM-inlined reflection lookup failed: %v\n%s", err, out)
+	}
+}
+
+// TestLLVMContentAddressableClosureExternalLink checks that identical imported
+// closures retain a shared content identity when linked externally.
+func TestLLVMContentAddressableClosureExternalLink(t *testing.T) {
+	testenv.MustHaveGoBuild(t)
+	testenv.MustHaveCGO(t)
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	switch platform {
+	case "darwin/arm64", "linux/amd64", "linux/arm64", "windows/amd64":
+	default:
+		t.Skipf("LLVM GoObj is not configured for %s", platform)
+	}
+
+	goTool = testenv.GoToolPath(t)
+	configureLLVMTestToolchain(t)
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module example.com/closurelink\n\ngo 1.27\n",
+		"shared/shared.go": `package shared
+
+//go:noinline
+func add(input, value int) int { return input + value }
+
+func Apply(value int) func(int) int {
+	return func(input int) int { return add(input, value) }
+}
+`,
+		"left/left.go": `package left
+
+import "example.com/closurelink/shared"
+
+//go:noinline
+func Apply(value int) func(int) int { return shared.Apply(value) }
+`,
+		"right/right.go": `package right
+
+import "example.com/closurelink/shared"
+
+//go:noinline
+func Apply(value int) func(int) int { return shared.Apply(value) }
+`,
+		"main.go": `package main
+
+import (
+	"example.com/closurelink/left"
+	"example.com/closurelink/right"
+	_ "plugin"
+)
+
+func main() {
+	if got := left.Apply(1)(10) + right.Apply(2)(20); got != 33 {
+		panic(got)
+	}
+}
+`,
+	}
+	for name, contents := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	exe := filepath.Join(dir, "closurelink")
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
+	cmd := testenv.Command(t, goTool, "build", "-ldflags=-linkmode=external", "-o", exe, ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOENV=off", "GOFLAGS=", "GOWORK=off", "GOTOOLCHAIN=local", "GOCACHE="+filepath.Join(dir, "cache"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("LLVM external link failed: %v\n%s", err, out)
+	}
+	const closureName = "example.com/closurelink/shared.Apply.func1"
+	closureHash := func(pkg string) string {
+		cmd := testenv.Command(t, goTool, "list", "-export", "-f={{.Export}}", pkg)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GOENV=off", "GOFLAGS=", "GOWORK=off", "GOTOOLCHAIN=local", "GOCACHE="+filepath.Join(dir, "cache"))
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("listing LLVM archive for %s: %v\n%s", pkg, err, out)
+		}
+		archive := strings.TrimSpace(string(out))
+		out, err = runLLVMCodegenTool(goTool, "tool", "objview", "-format=json", archive)
+		if err != nil {
+			t.Fatalf("inspecting LLVM archive for %s: %v\n%s", pkg, err, out)
+		}
+		var document llvmObjviewDocument
+		if err := json.Unmarshal(out, &document); err != nil {
+			t.Fatalf("decoding LLVM archive for %s: %v", pkg, err)
+		}
+		for _, member := range document.Members {
+			if member.GoObject == nil {
+				continue
+			}
+			for _, symbol := range member.GoObject.Symbols {
+				if strings.HasPrefix(symbol.Name, closureName+"#") {
+					t.Fatalf("LLVM archive for %s retained temporary closure name %q", pkg, symbol.Name)
+				}
+				if symbol.Name == closureName {
+					if symbol.Class != "hashed" || symbol.Hash == "" {
+						t.Fatalf("LLVM closure identity for %s is class=%q hash=%q, want hashed with a nonempty hash", pkg, symbol.Class, symbol.Hash)
+					}
+					return symbol.Hash
+				}
+			}
+		}
+		t.Fatalf("LLVM archive for %s has no %q symbol", pkg, closureName)
+		return ""
+	}
+	leftHash := closureHash("./left")
+	rightHash := closureHash("./right")
+	if leftHash != rightHash {
+		t.Fatalf("identical closures have different content hashes: left=%s right=%s", leftHash, rightHash)
+	}
+	if out, err := testenv.Command(t, exe).CombinedOutput(); err != nil {
+		t.Fatalf("LLVM external-link executable failed: %v\n%s", err, out)
+	}
+}
+
+func runLLVMCodegenTest(t *testing.T, source string, flags, runenv []string) error {
+	t.Helper()
+	src, err := os.ReadFile(source)
+	if err != nil {
+		return err
+	}
+
+	archive := filepath.Join(t.TempDir(), "codegen.a")
+	cmdline := []string{"tool", "compile",
+		"-p=codegen",
+		"-importcfg=" + stdlibImportcfgFile(),
+		"-enablellvm",
+		"-llvm-keep-ir",
+		"-c=16",
+		"-o", archive,
+	}
+	// asmcheck recipes contain go build flags. Pass their compiler options
+	// through to the direct compilation used for LLVM IR inspection.
+	for i := 0; i < len(flags); i++ {
+		flag := flags[i]
+		var gcflags string
+		switch {
+		case strings.HasPrefix(flag, "-gcflags="):
+			gcflags = strings.TrimPrefix(flag, "-gcflags=")
+		case strings.HasPrefix(flag, "--gcflags="):
+			gcflags = strings.TrimPrefix(flag, "--gcflags=")
+		case flag == "-gcflags" || flag == "--gcflags":
+			i++
+			if i == len(flags) {
+				return fmt.Errorf("missing argument to %s", flag)
+			}
+			gcflags = flags[i]
+		default:
+			cmdline = append(cmdline, flag)
+			continue
+		}
+		args, err := splitQuoted(gcflags)
+		if err != nil {
+			return fmt.Errorf("invalid asmcheck compiler flags: %w", err)
+		}
+		cmdline = append(cmdline, args...)
+	}
+	cmd := exec.Command(goTool, append(cmdline, source)...)
+	cmd.Env = append(os.Environ(), "GOENV=off", "GOFLAGS=")
+	cmd.Env = append(cmd.Env, runenv...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("LLVM compilation failed: %v\n%s", err, out)
+	}
+	// Existing asmcheck tests without LLVM directives still exercise the LLVM
+	// compiler path. Only tests that define LLVM expectations need FileCheck;
+	// do not invent LLVM-specific checks for the native assembly directives.
+	if !hasLLVMFileCheckPrefix(src, "LLVM") &&
+		!hasLLVMFileCheckPrefix(src, "LLVM-OPT") &&
+		!hasLLVMFileCheckPrefix(src, "LLVM-ASM") &&
+		!hasLLVMFileCheckPrefix(src, "LLVM-OBJVIEW") &&
+		!hasLLVMFileCheckPrefix(src, "LLVM-OBJSUMMARY") &&
+		!hasLLVMFileCheckPrefix(src, "LLVM-NATIVE-OBJSUMMARY") &&
+		!hasLLVMFileCheckPrefix(src, "LLVM-NM") &&
+		!hasLLVMFileCheckPrefix(src, "LLVM-LINK") {
+		return nil
+	}
+	fileCheck := llvmToolPath(t, "FileCheck", "GOALLC_FILECHECK")
+	if hasLLVMFileCheckPrefix(src, "LLVM") {
+		irBytes, err := os.ReadFile(archive + ".raw.ll")
+		if err != nil {
+			return err
+		}
+		if err := runLLVMFileCheck(fileCheck, source, "LLVM", src, irBytes); err != nil {
+			return fmt.Errorf("LLVM IR FileCheck failed: %v", err)
+		}
+	}
+
+	if hasLLVMFileCheckPrefix(src, "LLVM-OPT") {
+		optimizedIR, err := os.ReadFile(archive + ".opt.ll")
+		if err != nil {
+			return err
+		}
+		if err := runLLVMFileCheck(fileCheck, source, "LLVM-OPT", src, optimizedIR); err != nil {
+			return fmt.Errorf("optimized LLVM IR FileCheck failed: %v", err)
+		}
+	}
+
+	if hasLLVMFileCheckPrefix(src, "LLVM-ASM") {
+		cmd = exec.Command(goTool, "tool", "objdump", archive)
+		cmd.Env = append(os.Environ(), "GOENV=off", "GOFLAGS=")
+		assembly, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("LLVM object disassembly failed: %v\n%s", err, assembly)
+		}
+		if err := runLLVMFileCheck(fileCheck, source, "LLVM-ASM", src, assembly); err != nil {
+			return fmt.Errorf("LLVM assembly FileCheck failed: %v", err)
+		}
+	}
+
+	if hasLLVMFileCheckPrefix(src, "LLVM-OBJVIEW") {
+		output, err := runLLVMCodegenTool(goTool, "tool", "objview", "-format=text", archive)
+		if err != nil {
+			return fmt.Errorf("LLVM GoObj inspection failed: %v\n%s", err, output)
+		}
+		if err := runLLVMFileCheck(fileCheck, source, "LLVM-OBJVIEW", src, output); err != nil {
+			return fmt.Errorf("LLVM GoObj FileCheck failed: %v", err)
+		}
+	}
+
+	if hasLLVMFileCheckPrefix(src, "LLVM-OBJSUMMARY") || hasLLVMFileCheckPrefix(src, "LLVM-NATIVE-OBJSUMMARY") {
+		llvmJSON, err := runLLVMCodegenTool(goTool, "tool", "objview", "-format=json", archive)
+		if err != nil {
+			return fmt.Errorf("LLVM GoObj JSON inspection failed: %v\n%s", err, llvmJSON)
+		}
+		if hasLLVMFileCheckPrefix(src, "LLVM-OBJSUMMARY") {
+			summary, err := llvmObjviewSummary("LLVM", llvmJSON)
+			if err != nil {
+				return err
+			}
+			if err := runLLVMFileCheck(fileCheck, source, "LLVM-OBJSUMMARY", src, summary); err != nil {
+				return fmt.Errorf("LLVM GoObj summary FileCheck failed: %v", err)
+			}
+		}
+		if hasLLVMFileCheckPrefix(src, "LLVM-NATIVE-OBJSUMMARY") {
+			nativeArchive := filepath.Join(t.TempDir(), "codegen-native.a")
+			nativeOutput, err := runLLVMCodegenTool(goTool, "tool", "compile",
+				"-p=codegen",
+				"-importcfg="+stdlibImportcfgFile(),
+				"-c=16",
+				"-enablellvm=false",
+				"-o", nativeArchive,
+				source,
+			)
+			if err != nil {
+				return fmt.Errorf("native comparison compilation failed: %v\n%s", err, nativeOutput)
+			}
+			nativeJSON, err := runLLVMCodegenTool(goTool, "tool", "objview", "-format=json", nativeArchive)
+			if err != nil {
+				return fmt.Errorf("native GoObj JSON inspection failed: %v\n%s", err, nativeJSON)
+			}
+			nativeSummary, err := llvmObjviewSummary("NATIVE", nativeJSON)
+			if err != nil {
+				return err
+			}
+			llvmSummary, err := llvmObjviewSummary("LLVM", llvmJSON)
+			if err != nil {
+				return err
+			}
+			comparison := append(nativeSummary, llvmSummary...)
+			if err := runLLVMFileCheck(fileCheck, source, "LLVM-NATIVE-OBJSUMMARY", src, comparison); err != nil {
+				return fmt.Errorf("native/LLVM GoObj summary FileCheck failed: %v", err)
+			}
+		}
+	}
+
+	if hasLLVMFileCheckPrefix(src, "LLVM-NM") {
+		output, err := runLLVMCodegenTool(goTool, "tool", "nm", archive)
+		if err != nil {
+			return fmt.Errorf("LLVM GoObj symbol inspection failed: %v\n%s", err, output)
+		}
+		if err := runLLVMFileCheck(fileCheck, source, "LLVM-NM", src, output); err != nil {
+			return fmt.Errorf("LLVM symbol FileCheck failed: %v", err)
+		}
+	}
+
+	if hasLLVMFileCheckPrefix(src, "LLVM-LINK") {
+		executable := filepath.Join(t.TempDir(), "codegen-link")
+		if runtime.GOOS == "windows" {
+			executable += ".exe"
+		}
+		output, err := runLLVMCodegenTool(goTool, "build",
+			"-gcflags=-enablellvm",
+			"-ldflags=-w -debugnosplit",
+			"-o", executable,
+			source,
+		)
+		if err != nil {
+			return fmt.Errorf("LLVM link check failed: %v\n%s", err, output)
+		}
+		if err := runLLVMFileCheck(fileCheck, source, "LLVM-LINK", src, output); err != nil {
+			return fmt.Errorf("LLVM linker output FileCheck failed: %v", err)
+		}
+		if output, err := runLLVMCodegenTool(executable); err != nil {
+			return fmt.Errorf("LLVM linked executable failed: %v\n%s", err, output)
+		}
+	}
+	return nil
+}
+
+func runLLVMCodegenTool(name string, args ...string) ([]byte, error) {
+	cmd := exec.Command(name, args...)
+	cmd.Env = append(os.Environ(), "GOENV=off", "GOFLAGS=")
+	return cmd.CombinedOutput()
+}
+
+func runLLVMFileCheck(fileCheck, source, prefix string, sourceBytes, input []byte) error {
+	cmd := exec.Command(fileCheck, "--check-prefixes="+llvmFileCheckPrefixes(prefix, sourceBytes), source)
+	cmd.Stdin = bytes.NewReader(input)
+	cmd.Env = append(os.Environ(), "GOENV=off", "GOFLAGS=")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%v\n%s", err, output)
+	}
+	return nil
+}
+
+func hasLLVMFileCheckPrefix(source []byte, base string) bool {
+	candidates := []string{base}
+	switch runtime.GOARCH {
+	case "amd64":
+		candidates = append(candidates, base+"-AMD64")
+	case "arm64":
+		candidates = append(candidates, base+"-ARM64")
+	}
+	for _, candidate := range candidates {
+		if hasLLVMFileCheckCandidate(source, candidate) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasLLVMFileCheckCandidate(source []byte, candidate string) bool {
+	for line := range strings.SplitSeq(string(source), "\n") {
+		comment := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "//"))
+		if strings.HasPrefix(comment, candidate+":") {
+			return true
+		}
+		if !strings.HasPrefix(comment, candidate+"-") {
+			continue
+		}
+		kind, _, ok := strings.Cut(strings.TrimPrefix(comment, candidate+"-"), ":")
+		if ok && llvmFileCheckDirectiveKind(kind) {
+			return true
+		}
+	}
+	return false
+}
+
+func llvmFileCheckDirectiveKind(kind string) bool {
+	switch kind {
+	case "DAG", "EMPTY", "LABEL", "NEXT", "NOT", "SAME":
+		return true
+	}
+	if count, ok := strings.CutPrefix(kind, "COUNT-"); ok {
+		_, err := strconv.Atoi(count)
+		return err == nil
+	}
+	return false
+}
+
+type llvmObjviewDocument struct {
+	Members []struct {
+		GoObject *llvmObjviewObject `json:"go_object"`
+	} `json:"members"`
+}
+
+type llvmObjviewObject struct {
+	Autolib []struct {
+		Package     string `json:"package"`
+		Fingerprint string `json:"fingerprint"`
+	} `json:"autolib"`
+	Packages   []string `json:"packages"`
+	References []struct {
+		Name  string `json:"name"`
+		Class string `json:"class"`
+	} `json:"references"`
+	Symbols []struct {
+		Name      string   `json:"name"`
+		Class     string   `json:"class"`
+		Hash      string   `json:"hash"`
+		Kind      string   `json:"kind"`
+		FlagNames []string `json:"flag_names"`
+		Aux       []struct {
+			Type   string `json:"type"`
+			Target struct {
+				Package  string `json:"package"`
+				Name     string `json:"name"`
+				Kind     string `json:"pkg_kind"`
+				SymIndex uint32 `json:"sym_index"`
+			} `json:"target"`
+		} `json:"aux"`
+		Relocations []struct {
+			Addend int64  `json:"addend"`
+			Size   uint8  `json:"size"`
+			Type   string `json:"type"`
+			Target struct {
+				Package  string `json:"package"`
+				Name     string `json:"name"`
+				Kind     string `json:"pkg_kind"`
+				SymIndex uint32 `json:"sym_index"`
+			} `json:"target"`
+		} `json:"relocations"`
+	} `json:"symbols"`
+}
+
+func llvmObjviewSummary(label string, data []byte) ([]byte, error) {
+	var document llvmObjviewDocument
+	if err := json.Unmarshal(data, &document); err != nil {
+		return nil, fmt.Errorf("decoding objview JSON: %w", err)
+	}
+	var object *llvmObjviewObject
+	for _, member := range document.Members {
+		if member.GoObject != nil {
+			object = member.GoObject
+			break
+		}
+	}
+	if object == nil {
+		return nil, fmt.Errorf("objview JSON has no Go object member")
+	}
+	var lines []string
+	for _, imp := range object.Autolib {
+		lines = append(lines, fmt.Sprintf("%s autolib package=%q fingerprint=%s", label, imp.Package, imp.Fingerprint))
+	}
+	for index, pkg := range object.Packages {
+		lines = append(lines, fmt.Sprintf("%s package index=%d path=%q", label, index, pkg))
+	}
+	for _, ref := range object.References {
+		lines = append(lines, fmt.Sprintf("%s reference name=%q class=%s", label, ref.Name, ref.Class))
+	}
+	relocationCounts := make(map[string]int)
+	markerEdges := make(map[string]map[string]bool)
+	for _, symbol := range object.Symbols {
+		lines = append(lines, fmt.Sprintf("%s symbol name=%q kind=%s flags=%s class=%s hash=%s", label, symbol.Name, symbol.Kind, strings.Join(symbol.FlagNames, ","), symbol.Class, symbol.Hash))
+		for _, aux := range symbol.Aux {
+			lines = append(lines, fmt.Sprintf("%s aux owner=%q type=%s target_kind=%s target_package=%q target_name=%q target_index=%d",
+				label, symbol.Name, aux.Type, aux.Target.Kind, aux.Target.Package, aux.Target.Name, aux.Target.SymIndex))
+		}
+		for _, reloc := range symbol.Relocations {
+			relocationCounts[reloc.Type]++
+			switch reloc.Type {
+			case "R_USEIFACE", "R_USEIFACEMETHOD", "R_USENAMEDMETHOD", "R_INITORDER":
+				if markerEdges[reloc.Type] == nil {
+					markerEdges[reloc.Type] = make(map[string]bool)
+				}
+				edge := fmt.Sprintf("%q %q %q %d", symbol.Name, reloc.Target.Package, reloc.Target.Name, reloc.Addend)
+				markerEdges[reloc.Type][edge] = true
+			}
+			lines = append(lines, fmt.Sprintf("%s relocation owner=%q type=%s size=%d target_kind=%s target_package=%q target_name=%q target_index=%d",
+				label, symbol.Name, reloc.Type, reloc.Size, reloc.Target.Kind, reloc.Target.Package, reloc.Target.Name, reloc.Target.SymIndex))
+		}
+	}
+	for relocation, count := range relocationCounts {
+		lines = append(lines, fmt.Sprintf("%s relocation-count type=%s count=%d", label, relocation, count))
+	}
+	for kind, edges := range markerEdges {
+		var keys []string
+		for edge := range edges {
+			keys = append(keys, edge)
+		}
+		sort.Strings(keys)
+		lines = append(lines, fmt.Sprintf("%s relocation-edges type=%s count=%d sha256=%x", label, kind, len(keys), sha256.Sum256([]byte(strings.Join(keys, "\n")))))
+	}
+	sort.Strings(lines)
+	return []byte(strings.Join(lines, "\n") + "\n"), nil
+}
+
+func llvmFileCheckPrefixes(base string, source []byte) string {
+	var prefixes []string
+	if hasLLVMFileCheckCandidate(source, base) {
+		prefixes = append(prefixes, base)
+	}
+	var architecturePrefix string
+	switch runtime.GOARCH {
+	case "amd64":
+		architecturePrefix = base + "-AMD64"
+	case "arm64":
+		architecturePrefix = base + "-ARM64"
+	}
+	if architecturePrefix != "" && hasLLVMFileCheckCandidate(source, architecturePrefix) {
+		prefixes = append(prefixes, architecturePrefix)
+	}
+	return strings.Join(prefixes, ",")
+}
+
+func configureLLVMTestToolchain(t *testing.T) {
+	t.Helper()
+	root, configured := llvmTestPayloadRoot(t)
+	if root == "" {
+		t.Skip("LLVM payload is unavailable; set GOALLC_LLVM_DIR or build Go with -llvm-dir")
+	}
+
+	llvmConfig := llvmPayloadExecutable(t, root, "llvm-config")
+	version := llvmCommandOutput(t, llvmConfig, "--version")
+	if version != "23" && !strings.HasPrefix(version, "23.") {
+		t.Fatalf("selected LLVM payload %q has version %q, want LLVM 23", root, version)
+	}
+	prefix := llvmCommandOutput(t, llvmConfig, "--prefix")
+	if !sameLLVMTestPath(prefix, root) {
+		t.Fatalf("selected LLVM payload prefix mismatch: root %q, llvm-config --prefix %q", root, prefix)
+	}
+
+	// Keep test tools on the validated payload. Codegen IR assertions resolve
+	// FileCheck lazily from it; cmd/compile uses its bundled runtime libraries
+	// and owns the complete optimization and code-generation pipeline.
+	t.Setenv("GOALLC_LLVM_DIR", root)
+	t.Logf("LLVM test toolchain: go=%s payload=%s in-process-pipeline=default<O2>",
+		goTool, root)
+	if configured != "" {
+		t.Logf("LLVM payload selected by %s", configured)
+	}
+}
+
+func llvmTestPayloadRoot(t *testing.T) (root, configured string) {
+	t.Helper()
+	if value := strings.TrimSpace(os.Getenv("GOALLC_LLVM_DIR")); value != "" {
+		return llvmAbsolutePath(t, value, "GOALLC_LLVM_DIR"), "GOALLC_LLVM_DIR"
+	}
+	goroot := testenv.GOROOT(t)
+	payloadConfig := filepath.Join(goroot, "pkg", "goallc-llvm-payload")
+	if data, err := os.ReadFile(payloadConfig); err == nil {
+		value := strings.TrimSpace(string(data))
+		if value == "" {
+			t.Fatalf("LLVM payload configuration %s is empty", payloadConfig)
+		}
+		return llvmAbsolutePath(t, value, payloadConfig), payloadConfig
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("reading LLVM payload configuration %s: %v", payloadConfig, err)
+	}
+
+	legacy := filepath.Join(goroot, "llvm")
+	configName := "llvm-config"
+	if runtime.GOOS == "windows" {
+		configName += ".exe"
+	}
+	if _, err := os.Stat(filepath.Join(legacy, "bin", configName)); err == nil {
+		return legacy, "GOROOT/llvm"
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("checking legacy LLVM payload %s: %v", legacy, err)
+	}
+	return "", ""
+}
+
+func llvmPayloadTool(t *testing.T, root, name, envName string) string {
+	t.Helper()
+	expected := llvmPayloadExecutable(t, root, name)
+	if value := strings.TrimSpace(os.Getenv(envName)); value != "" {
+		configured := llvmRegularFile(t, value, envName, true)
+		if !sameLLVMTestFile(configured, expected) {
+			t.Fatalf("%s=%q does not belong to selected LLVM payload %q (expected %q)", envName, configured, root, expected)
+		}
+	}
+	return expected
+}
+
+func llvmPayloadExecutable(t *testing.T, root, name string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return llvmRegularFile(t, filepath.Join(root, "bin", name), "LLVM payload", true)
+}
+
+func llvmCommandOutput(t *testing.T, name string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(name, args...)
+	cmd.Env = append(os.Environ(), "GOENV=off", "GOFLAGS=")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("running %s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func llvmAbsolutePath(t *testing.T, value, source string) string {
+	t.Helper()
+	path, err := filepath.Abs(value)
+	if err != nil {
+		t.Fatalf("resolving %s path %q: %v", source, value, err)
+	}
+	return filepath.Clean(path)
+}
+
+func llvmRegularFile(t *testing.T, value, source string, executable bool) string {
+	t.Helper()
+	path := llvmAbsolutePath(t, value, source)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("checking %s file %q: %v", source, path, err)
+	}
+	if !info.Mode().IsRegular() {
+		t.Fatalf("%s file %q is not a regular file", source, path)
+	}
+	if executable && runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
+		t.Fatalf("%s file %q is not executable", source, path)
+	}
+	return path
+}
+
+func sameLLVMTestPath(a, b string) bool {
+	a, errA := filepath.EvalSymlinks(filepath.Clean(a))
+	b, errB := filepath.EvalSymlinks(filepath.Clean(b))
+	return errA == nil && errB == nil && a == b
+}
+
+func sameLLVMTestFile(a, b string) bool {
+	aInfo, aErr := os.Stat(a)
+	bInfo, bErr := os.Stat(b)
+	return aErr == nil && bErr == nil && os.SameFile(aInfo, bInfo)
+}
+
+func llvmToolPath(t *testing.T, name, envName string) string {
+	t.Helper()
+	root, _ := llvmTestPayloadRoot(t)
+	if root == "" {
+		t.Skipf("%s is unavailable; set GOALLC_LLVM_DIR or build Go with -llvm-dir", name)
+	}
+	return llvmPayloadTool(t, root, name, envName)
+}

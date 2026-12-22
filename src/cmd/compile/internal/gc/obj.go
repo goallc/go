@@ -11,6 +11,7 @@ import (
 	"cmd/compile/internal/objw"
 	"cmd/compile/internal/pkginit"
 	"cmd/compile/internal/reflectdata"
+	"cmd/compile/internal/ssa"
 	"cmd/compile/internal/staticdata"
 	"cmd/compile/internal/typecheck"
 	"cmd/compile/internal/types"
@@ -97,8 +98,24 @@ func dumpobj1(outfile string, mode int) {
 	}
 	if mode&modeLinkerObj != 0 {
 		start := startArchiveEntry(bout)
-		dumpLinkerObj(bout)
-		finishArchiveEntry(bout, start, "_go_.o")
+		if base.Flag.EnableLLVM {
+			// Export writing computes the package fingerprint. Emit LLVM only
+			// afterwards so the linker object records the same identity, also
+			// when -linkobj puts the two objects in separate files.
+			linkerObj, err := ssa.EmitLLVMObject(base.Flag.LowerO)
+			if err != nil {
+				fmt.Printf("error generating LLVM object: %v\n", err)
+				base.ErrorExit()
+			}
+			bout.Write(linkerObj)
+		} else {
+			dumpLinkerObj(bout)
+		}
+		name := "_go_.o"
+		if base.Flag.LLVMLTO {
+			name = "__.LLVMBC"
+		}
+		finishArchiveEntry(bout, start, name)
 	}
 
 	if err := bout.Close(); err != nil {

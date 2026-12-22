@@ -791,12 +791,14 @@ func cpuinit(env string) {
 		x86HasFMA = cpu.X86.HasFMA
 		x86HasPOPCNT = cpu.X86.HasPOPCNT
 		x86HasSSE41 = cpu.X86.HasSSE41
+		goallcCPUFeatures = goallcCPUFeatureSnapshot()
 
 	case "arm":
 		armHasVFPv4 = cpu.ARM.HasVFPv4
 
 	case "arm64":
 		arm64HasATOMICS = cpu.ARM64.HasATOMICS
+		goallcCPUFeatures = goallcCPUFeatureSnapshot()
 
 	case "loong64":
 		loong64HasLAMCAS = cpu.Loong64.HasLAMCAS

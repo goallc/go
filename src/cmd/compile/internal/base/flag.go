@@ -130,7 +130,11 @@ type CmdFlags struct {
 	WB                 bool         "help:\"enable write barrier\"" // TODO: remove
 	PgoProfile         string       "help:\"read profile or pre-process profile from `file`\""
 	ErrorURL           bool         "help:\"print explanatory URL with error message if applicable\""
-
+	EnableLLVM         bool         "help:\"compile with the in-process LLVM backend\""
+	LLVMLTO            bool         `flag:"llvm-lto" help:"emit pre-link optimized LLVM bitcode for LTO at link time"`
+	LLVMKeepIR         bool         "flag:\"llvm-keep-ir\" help:\"keep frontend (.raw.ll), prepared (.ll), and optimized (.opt.ll) LLVM IR beside the output archive\""
+	LLVMPGO            string       `flag:"llvm-pgo" help:"generate LLVM IR profile counters or use an indexed IR instrumentation profile"`
+	LLVMOptPasses      string       "flag:\"llvm-opt-passes\" help:\"LLVM optimization pipeline (auto selects O0 with -N, O2 otherwise)\""
 	// Configuration derived from flags; not a flag itself.
 	Cfg struct {
 		Embed struct { // set by -embedcfg
@@ -145,6 +149,8 @@ type CmdFlags struct {
 		// Whether we are adding any sort of code instrumentation, such as
 		// when the race detector is enabled.
 		Instrumenting bool
+		// Preserve the allocator build mode even in NoInstrument packages.
+		ASan bool
 	}
 }
 
@@ -178,6 +184,9 @@ func ParseFlags() {
 	Flag.LinkShared = &Ctxt.Flag_linkshared
 	Flag.Shared = &Ctxt.Flag_shared
 	Flag.WB = true
+	// Toolchain1 uses the native backend to build toolchain2; later stages use LLVM.
+	Flag.EnableLLVM = !CompilerBootstrap
+	Flag.LLVMOptPasses = "auto"
 
 	Debug.ConcurrentOk = true
 	Debug.CompressInstructions = 1

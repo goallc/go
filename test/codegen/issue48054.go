@@ -6,6 +6,13 @@
 
 package codegen
 
+// LLVM-DAG: define goabiinternal i1 @codegen.a3({ ptr, i64, i64 } %n)
+// LLVM-DAG: extractvalue { ptr, i64, i64 } %n, 1
+// LLVM-DAG: icmp eq i64 0, {{%.*}}
+// LLVM-DAG: define goabiinternal i1 @codegen.a({ ptr, i64 } %n)
+// LLVM-DAG: extractvalue { ptr, i64 } %n, 1
+// LLVM-DAG: icmp ne i64 0, {{%.*}}
+
 func a(n string) bool {
 	// arm64:"CBZ"
 	if len(n) > 0 {

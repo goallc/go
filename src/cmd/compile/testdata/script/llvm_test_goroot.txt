@@ -1,0 +1,14 @@
+# The compiler works in the temporary GOROOT even when replaced by the test
+# executable. TestLLVMTestGoRoot checks that dynamic runtime libraries follow
+# the tools and that static builds carry no runtime library directory.
+! exists $GOROOT/pkg/goallc-llvmplugin
+! exists $GOROOT/pkg/goallc-llvm-payload
+env GOALLC_LLVM_DIR=
+go tool compile -enablellvm -V=full
+stdout 'buildID=goallc-'
+go tool compile -enablellvm -llvm-keep-ir -p=p -o p.a p.go
+exists p.a p.a.ll
+
+-- p.go --
+package p
+func F(x int) int { return x + 1 }
