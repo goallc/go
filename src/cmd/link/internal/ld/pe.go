@@ -2053,3 +2053,51 @@ func peCreateExportFile(ctxt *Link, libName string) (fname string) {
 
 	return fname
 }
+
+// llvmWindowsTLS adapts the LLVM 23 GoObj ABI0 return sequence to the
+// loader-provided static TLS used by Go 1.28. Do this before deadcode and
+// stack checking so both passes see the call. Preserve every PC offset,
+// including the unsafe interval covering the complete reload.
+func (ctxt *Link) llvmWindowsTLS() {
+	if !ctxt.IsWindows() || ctxt.Arch.Family != sys.AMD64 {
+		return
+	}
+	ldr := ctxt.loader
+	tls := ldr.Lookup("runtime.tls_g", 0)
+	if tls == 0 {
+		return
+	}
+	load := ldr.Lookup("runtime.llvmLoadG", 0)
+	for s, end := loader.Sym(1), loader.Sym(ldr.NDef()); s < end; s++ {
+		if ldr.SymType(s) != sym.STEXT {
+			continue
+		}
+		rs := ldr.Relocs(s)
+		var sb *loader.SymbolBuilder
+		for i := 0; i < rs.Count(); i++ {
+			r := rs.At(i)
+			if r.Type() != objabi.R_PCREL || r.Siz() != 4 || r.Add() != 0 || r.Sym() != tls {
+				continue
+			}
+			off := int(r.Off())
+			p := ldr.Data(s)
+			// MOVQ runtime.tls_g(SB), R14; MOVQ GS:(R14), R14; MOVQ (R14), R14.
+			if off < 3 || off+11 > len(p) || string(p[off-3:off]) != "\x4c\x8b\x35" ||
+				string(p[off+4:off+11]) != "\x65\x4d\x8b\x36\x4d\x8b\x36" {
+				continue
+			}
+			if load == 0 {
+				ctxt.Errorf(s, "missing runtime.llvmLoadG for Windows TLS reload")
+				continue
+			}
+			if sb == nil {
+				sb = ldr.MakeSymbolUpdater(s)
+				sb.MakeWritable()
+			}
+			// Two-byte NOP, CALL rel32 at the original displacement, seven-byte NOP.
+			copy(sb.Data()[off-3:], "\x66\x90\xe8\x00\x00\x00\x00\x0f\x1f\x80\x00\x00\x00\x00")
+			sb.SetRelocType(i, objabi.R_CALL)
+			sb.SetRelocSym(i, load)
+		}
+	}
+}

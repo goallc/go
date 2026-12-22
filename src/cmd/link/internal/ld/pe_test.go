@@ -7,6 +7,7 @@ package ld
 import (
 	"bytes"
 	"cmd/internal/buildid"
+	"debug/pe"
 	"fmt"
 	"internal/testenv"
 	"os"
@@ -82,6 +83,34 @@ func main() {
 		}
 		if out, err := testenv.Command(t, exe).CombinedOutput(); err != nil {
 			t.Fatalf("data length %d execution: %v\n%s", n, err, out)
+		}
+	}
+}
+
+// A Windows binary must not read the pre-Go 1.28 dynamic TLS slot after
+// returning from an ABI0 call. Check the linked image even on cross hosts.
+func TestWindowsAMD64GReload(t *testing.T) {
+	testenv.MustHaveGoBuild(t)
+	exe := filepath.Join(t.TempDir(), "hello.exe")
+	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-o", exe, filepath.Join(testenv.GOROOT(t), "test", "helloworld.go"))
+	cmd.Env = append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("building Windows executable: %v\n%s", err, out)
+	}
+	f, err := pe.Open(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	text, err := f.Section(".text").Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// MOVQ disp32(IP), R14; MOVQ GS:(R14), R14; MOVQ (R14), R14.
+	for i := 0; i+14 <= len(text); i++ {
+		if text[i] == 0x4c && string(text[i:i+3]) == "\x4c\x8b\x35" &&
+			string(text[i+7:i+14]) == "\x65\x4d\x8b\x36\x4d\x8b\x36" {
+			t.Fatalf("legacy Windows g reload at .text+%#x", i)
 		}
 	}
 }

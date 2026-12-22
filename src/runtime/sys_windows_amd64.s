@@ -210,3 +210,13 @@ TEXT runtime·nanotime2<ABIInternal>(SB),NOSPLIT,$32-0
 	MOVQ	24(SP), AX
 	IMULQ	$100, AX
 	RET
+
+// LLVM 23's ABI0 return sequence expects the old Windows TLS layout.
+// cmd/link redirects that sequence here. Preserve flags and all registers
+// except the g register, including R11 used by get_tls.
+TEXT runtime·llvmLoadG(SB),NOSPLIT|NOFRAME,$0-0
+	PUSHQ	R11
+	get_tls(R14)
+	MOVQ	g(R14), R14
+	POPQ	R11
+	RET

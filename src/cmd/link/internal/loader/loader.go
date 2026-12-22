@@ -1718,7 +1718,7 @@ func (l *Loader) SetSymLocalentry(i Sym, value uint8) {
 // Returns the number of aux symbols given a global index.
 func (l *Loader) NAux(i Sym) int {
 	if l.IsExternal(i) {
-		return 0
+		return len(l.getPayload(i).auxs)
 	}
 	r, li := l.toLocal(i)
 	return r.NAux(li)
@@ -1727,7 +1727,12 @@ func (l *Loader) NAux(i Sym) int {
 // Returns the "handle" to the j-th aux symbol of the i-th symbol.
 func (l *Loader) Aux(i Sym, j int) Aux {
 	if l.IsExternal(i) {
-		return Aux{}
+		// A cloned Go symbol still refers to its original object's aux symbols.
+		r, auxs := l.auxs(i)
+		if j >= len(auxs) {
+			return Aux{}
+		}
+		return Aux{&auxs[j], r, l}
 	}
 	r, li := l.toLocal(i)
 	if j >= r.NAux(li) {
@@ -2678,7 +2683,7 @@ func (l *Loader) cloneToExternal(symIdx Sym) *extSymPayload {
 			// Copy the relocs slice.
 			// Convert local reference to global reference.
 			rel := relocs.At(i)
-			pp.relocs[i].Set(rel.Off(), rel.Siz(), uint16(rel.Type()), rel.Add(), goobj.SymRef{PkgIdx: 0, SymIdx: uint32(rel.Sym())})
+			pp.relocs[i].Set(rel.Off(), rel.Siz(), rel.Reloc.Type(), rel.Add(), goobj.SymRef{PkgIdx: 0, SymIdx: uint32(rel.Sym())})
 		}
 
 		// Copy data
