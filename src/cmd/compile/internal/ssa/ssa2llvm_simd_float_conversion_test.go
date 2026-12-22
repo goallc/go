@@ -51,6 +51,7 @@ func TestLLVMGeneratedSIMDFloatConversions(t *testing.T) {
 		{ssaop.OpConvertToFloat64Int64x2, "int", 64, 2, "float", 64, 2, "sitofp", "sitofp"},
 		{ssaop.OpConvertToFloat64Int64x4, "int", 64, 4, "float", 64, 4, "sitofp", ""},
 		{ssaop.OpConvertToFloat64Int64x8, "int", 64, 8, "float", 64, 8, "sitofp", ""},
+		{ssaop.OpConvertToFloat64Uint32x4, "uint", 32, 4, "float", 64, 2, "uitofp", ""},
 		{ssaop.OpConvertToFloat64Uint32x4, "uint", 32, 4, "float", 64, 4, "uitofp", ""},
 		{ssaop.OpConvertToFloat64Uint32x8, "uint", 32, 8, "float", 64, 8, "uitofp", ""},
 		{ssaop.OpConvertToFloat64Uint64x2, "uint", 64, 2, "float", 64, 2, "uitofp", "uitofp"},
@@ -62,6 +63,7 @@ func TestLLVMGeneratedSIMDFloatConversions(t *testing.T) {
 		{ssaop.OpConvertToInt32Float64x2, "float", 64, 2, "int", 32, 4, "llvm.x86.sse2.cvttpd2dq", ""},
 		{ssaop.OpConvertToInt32Float64x4, "float", 64, 4, "int", 32, 4, "llvm.x86.avx.cvtt.pd2dq.256", ""},
 		{ssaop.OpConvertToInt32Float64x8, "float", 64, 8, "int", 32, 8, "llvm.x86.avx512.mask.cvttpd2dq.512", ""},
+		{ssaop.OpConvertToInt64Float32x4, "float", 32, 4, "int", 64, 2, "llvm.x86.avx512.mask.cvttps2qq.128", ""},
 		{ssaop.OpConvertToInt64Float32x4, "float", 32, 4, "int", 64, 4, "llvm.x86.avx512.mask.cvttps2qq.256", ""},
 		{ssaop.OpConvertToInt64Float32x8, "float", 32, 8, "int", 64, 8, "llvm.x86.avx512.mask.cvttps2qq.512", ""},
 		{ssaop.OpConvertToInt64Float64x2, "float", 64, 2, "int", 64, 2, "llvm.x86.avx512.mask.cvttpd2qq.128", "llvm.fptosi.sat.v2i64.v2f64"},
@@ -71,13 +73,20 @@ func TestLLVMGeneratedSIMDFloatConversions(t *testing.T) {
 		{ssaop.OpConvertToUint32Float32x4, "float", 32, 4, "uint", 32, 4, "llvm.x86.avx512.mask.cvttps2udq.128", "llvm.fptoui.sat.v4i32.v4f32"},
 		{ssaop.OpConvertToUint32Float32x8, "float", 32, 8, "uint", 32, 8, "llvm.x86.avx512.mask.cvttps2udq.256", ""},
 		{ssaop.OpConvertToUint32Float64x2, "float", 64, 2, "uint", 32, 4, "llvm.x86.avx512.mask.cvttpd2udq.128", ""},
+		{ssaop.OpConvertToUint32Float64x4, "float", 64, 4, "uint", 32, 8, "llvm.x86.avx512.mask.cvttpd2udq.256", ""},
 		{ssaop.OpConvertToUint32Float64x4, "float", 64, 4, "uint", 32, 4, "llvm.x86.avx512.mask.cvttpd2udq.256", ""},
 		{ssaop.OpConvertToUint32Float64x8, "float", 64, 8, "uint", 32, 8, "llvm.x86.avx512.mask.cvttpd2udq.512", ""},
+		{ssaop.OpConvertToUint64Float32x4, "float", 32, 4, "uint", 64, 2, "llvm.x86.avx512.mask.cvttps2uqq.128", ""},
 		{ssaop.OpConvertToUint64Float32x4, "float", 32, 4, "uint", 64, 4, "llvm.x86.avx512.mask.cvttps2uqq.256", ""},
 		{ssaop.OpConvertToUint64Float32x8, "float", 32, 8, "uint", 64, 8, "llvm.x86.avx512.mask.cvttps2uqq.512", ""},
 		{ssaop.OpConvertToUint64Float64x2, "float", 64, 2, "uint", 64, 2, "llvm.x86.avx512.mask.cvttpd2uqq.128", "llvm.fptoui.sat.v2i64.v2f64"},
 		{ssaop.OpConvertToUint64Float64x4, "float", 64, 4, "uint", 64, 4, "llvm.x86.avx512.mask.cvttpd2uqq.256", ""},
 		{ssaop.OpConvertToUint64Float64x8, "float", 64, 8, "uint", 64, 8, "llvm.x86.avx512.mask.cvttpd2uqq.512", ""},
+		{ssaop.OpConvertToFloat64Float32x16, "float", 32, 16, "float", 64, 8, "fpext", ""},
+		{ssaop.OpConvertToFloat64Int32x16, "int", 32, 16, "float", 64, 8, "sitofp", ""},
+		{ssaop.OpConvertToFloat64Uint32x16, "uint", 32, 16, "float", 64, 8, "uitofp", ""},
+		{ssaop.OpConvertToInt64Float32x16, "float", 32, 16, "int", 64, 8, "llvm.x86.avx512.mask.cvttps2qq.512", ""},
+		{ssaop.OpConvertToUint64Float32x16, "float", 32, 16, "uint", 64, 8, "llvm.x86.avx512.mask.cvttps2uqq.512", ""},
 	}
 	seen := make(map[ssaop.Op]bool)
 	for _, test := range tests {
@@ -151,7 +160,7 @@ func TestLLVMGeneratedSIMDFloatConversions(t *testing.T) {
 							t.Errorf("missing natural conversion shape %q\n%s", want, ir)
 						}
 					}
-					if test.dstLanes < test.srcLanes && !strings.Contains(ir, "<i32 0, i32 1>") {
+					if test.dstLanes < test.srcLanes && !strings.HasPrefix(expected, "llvm.x86.") && !strings.Contains(ir, "shufflevector") {
 						t.Errorf("missing low-half selection\n%s", ir)
 					}
 					if test.dstLanes > test.srcLanes && !strings.HasPrefix(expected, "llvm.x86.") &&

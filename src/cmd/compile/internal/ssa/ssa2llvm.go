@@ -2035,6 +2035,18 @@ func (lfc *LLVMFuncContext) lowerGeneratedSIMD(v *Value) (llvm.Value, bool) {
 		return finish(lfc.simdDynamicShuffle(v, info, laneType, lanes))
 	case goALLCSIMDLowerPermute32_128, goALLCSIMDLowerPermuteLow16_128, goALLCSIMDLowerPermuteHigh16_128, goALLCSIMDLowerConcatSelect128, goALLCSIMDLowerConcatPermute128, goALLCSIMDLowerConcatShiftBytes128:
 		return finish(lfc.simdImmediateShuffle(v, info, laneType, lanes))
+	case goALLCSIMDLowerMaskedTrunc, goALLCSIMDLowerMaskedSaturate:
+		// Mask before narrowing. Both truncation and saturation preserve zero.
+		vec := llvm.VectorType(laneType, lanes)
+		x := lfc.simdValueAs(v, v.Args[0], vec, ".x")
+		mask := lfc.simdValueAs(v, v.Args[1], vec, ".mask")
+		cond := lfc.b.CreateICmp(llvm.IntSLT, mask, llvm.ConstNull(vec), v.String()+".enabled")
+		x = lfc.b.CreateSelect(cond, x, llvm.ConstNull(vec), v.String()+".masked")
+		if info.lowering == goALLCSIMDLowerMaskedSaturate {
+			x = lfc.simdClamp(v, info, x, laneType, lanes, ".x")
+		}
+		narrowed := lfc.b.CreateTrunc(x, llvm.VectorType(GlobalCtxt.IntType(int(info.resultLaneBits)), lanes), v.String()+".narrow")
+		return finish(lfc.simdPaddedConversionResult(v, narrowed, int(v.Type.Size())*8/int(info.resultLaneBits)))
 	case goALLCSIMDLowerMinPosUnsigned:
 		return finish(lfc.simdUnaryIntrinsic(v, laneType, lanes, "llvm.x86.sse41.phminposuw"))
 	case goALLCSIMDLowerEnlarge, goALLCSIMDLowerGetLow, goALLCSIMDLowerGetHigh, goALLCSIMDLowerSetLow, goALLCSIMDLowerSetHigh, goALLCSIMDLowerBroadcastLow, goALLCSIMDLowerInterleaveLow, goALLCSIMDLowerInterleaveHigh, goALLCSIMDLowerInterleaveLow128, goALLCSIMDLowerInterleaveHigh128, goALLCSIMDLowerConcatEven, goALLCSIMDLowerConcatOdd, goALLCSIMDLowerInterleaveEven, goALLCSIMDLowerInterleaveOdd:
@@ -2586,28 +2598,9 @@ func (lfc *LLVMFuncContext) simdSaturatingIntegerConversion(v *Value, info goALL
 	}
 	operationType := llvm.VectorType(laneType, lanes)
 	resultType := llvm.VectorType(GlobalCtxt.IntType(bits), lanes)
-	var low int64
-	high := uint64(1)<<bits - 1
-	if resultKind == goALLCSIMDLaneInt {
-		high >>= 1
-		low = -int64(high) - 1
-	}
-	bound := func(x llvm.Value, operation string, value uint64, name string) llvm.Value {
-		sig := llvm.FunctionType(operationType, []llvm.Type{operationType, operationType}, false)
-		fn := getOrInsertLLVMIntrinsic(fmt.Sprintf("llvm.%s.v%di%d", operation, lanes, sourceBits), sig)
-		// ConstInt's unsigned constructor requires the bit pattern to fit
-		// the source lane, including for a negative lower bound.
-		value &= ^uint64(0) >> (64 - sourceBits)
-		return lfc.b.CreateCall(sig, fn, []llvm.Value{x, llvmSIMDIntegerSplat(laneType, lanes, value)}, name)
-	}
 	narrow := func(arg *Value, suffix string) llvm.Value {
 		x := lfc.simdValueAs(v, arg, operationType, suffix)
-		if info.lane == goALLCSIMDLaneInt {
-			x = bound(x, "smax", uint64(low), v.String()+suffix+".low")
-			x = bound(x, "smin", high, v.String()+suffix+".high")
-		} else {
-			x = bound(x, "umin", high, v.String()+suffix+".high")
-		}
+		x = lfc.simdClamp(v, info, x, laneType, lanes, suffix)
 		return lfc.b.CreateTrunc(x, resultType, v.String()+suffix+".narrow")
 	}
 	result := narrow(v.Args[0], ".x")
@@ -2648,8 +2641,11 @@ func (lfc *LLVMFuncContext) simdFloatConversion(v *Value, info goALLCSIMDOpInfo,
 	resultLane := llvmGeneratedSIMDLaneType(resultInfo)
 	resultLanes := int(v.Type.Size()) * 8 / bits
 	x := lfc.simdValueAs(v, v.Args[0], llvm.VectorType(laneType, lanes), ".x")
-	if resultLanes < lanes {
-		if info.lane != goALLCSIMDLaneFloat || resultKind != goALLCSIMDLaneFloat || sourceBits != 32 || bits != 64 || resultLanes*2 != lanes {
+	// The 128-bit x86 CVTTPS2QQ forms consume the low two lanes of
+	// a four-lane operand. Keep the full input for the LLVM intrinsic.
+	x86LowPair := lfc.F.Config.Arch == "amd64" && info.lane == goALLCSIMDLaneFloat && resultKind != goALLCSIMDLaneFloat && sourceBits == 32 && bits == 64 && resultLanes == 2 && lanes == 4
+	if resultLanes < lanes && !x86LowPair {
+		if sourceBits != 32 || bits != 64 || resultLanes*2 != lanes {
 			v.Fatalf("%s has invalid low-lane floating conversion", v.Op)
 		}
 		indices := make([]uint64, resultLanes)
@@ -2706,6 +2702,11 @@ func (lfc *LLVMFuncContext) simdFloatConversion(v *Value, info goALLCSIMDOpInfo,
 func (lfc *LLVMFuncContext) simdAMD64FloatToInteger(v *Value, x llvm.Value, resultKind goALLCSIMDLane, bits, resultLanes int) llvm.Value {
 	sourceBits := llvmSIMDLaneWidth(x.Type().ElementType())
 	width := x.Type().VectorSize() * sourceBits
+	// CVTTPD2DQ writes at least an XMM register. Wider Go results
+	// are zero-extended by simdPaddedConversionResult.
+	if sourceBits == 64 && bits == 32 {
+		resultLanes = max(4, x.Type().VectorSize())
+	}
 	resultType := llvm.VectorType(GlobalCtxt.IntType(bits), resultLanes)
 	ps, dq := "ps", "dq"
 	if sourceBits == 64 {
@@ -4006,6 +4007,21 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		lVal = lfc.llvmBinaryIntrinsic(v, "llvm.maximum.f64")
 	case ssaop.OpMax32F:
 		lVal = lfc.llvmBinaryIntrinsic(v, "llvm.maximum.f32")
+	case ssaop.OpFMA32:
+		lVal = lfc.llvmTernaryIntrinsic(v, "llvm.fma.f32")
+	case ssaop.OpEqualVec128, ssaop.OpEqualVec256, ssaop.OpEqualVec512:
+		t := GlobalCtxt.IntType(int(v.Args[0].Type.Size()) * 8)
+		lVal = lfc.b.CreateICmp(llvm.IntEQ, lfc.b.CreateBitCast(arg0(), t, ""), lfc.b.CreateBitCast(arg1(), t, ""), v.String())
+	case ssaop.OpEqualVecFloat32x4, ssaop.OpEqualVecFloat32x8, ssaop.OpEqualVecFloat32x16, ssaop.OpEqualVecFloat64x2, ssaop.OpEqualVecFloat64x4, ssaop.OpEqualVecFloat64x8:
+		elem, bits := GlobalCtxt.FloatType(), 32
+		switch v.Op {
+		case ssaop.OpEqualVecFloat64x2, ssaop.OpEqualVecFloat64x4, ssaop.OpEqualVecFloat64x8:
+			elem, bits = GlobalCtxt.DoubleType(), 64
+		}
+		x, y := lfc.simdLaneOperands(v, elem, int(v.Args[0].Type.Size())*8/bits)
+		eq := lfc.b.CreateFCmp(llvm.FloatOEQ, x, y, v.String()+".lanes")
+		fn := getLLVMIntrinsicDeclaration("llvm.vector.reduce.and", eq.Type())
+		lVal = lfc.b.CreateCall(fn.GlobalValueType(), fn, []llvm.Value{eq}, v.String())
 	case ssaop.OpFMA:
 		lVal = lfc.llvmTernaryIntrinsic(v, "llvm.fma.f64")
 	case ssaop.OpEq64, ssaop.OpEq32, ssaop.OpEq16, ssaop.OpEq8, ssaop.OpEqB:
@@ -6008,4 +6024,34 @@ func finalizeLLVMModule() {
 func Output(fileName string) error {
 	finalizeLLVMModule()
 	return llvm.LLVMPrintModuleToFile(CurrentModule, fileName)
+}
+
+func (lfc *LLVMFuncContext) simdClamp(v *Value, info goALLCSIMDOpInfo, x llvm.Value, laneType llvm.Type, lanes int, suffix string) llvm.Value {
+	bits, sourceBits := int(info.resultLaneBits), int(info.laneBits)
+	operationType := x.Type()
+	resultKind := info.resultLane
+	if resultKind == goALLCSIMDLaneInvalid {
+		resultKind = info.lane
+	}
+	var low int64
+	high := uint64(1)<<bits - 1
+	if resultKind == goALLCSIMDLaneInt {
+		high >>= 1
+		low = -int64(high) - 1
+	}
+	bound := func(x llvm.Value, operation string, value uint64, name string) llvm.Value {
+		sig := llvm.FunctionType(operationType, []llvm.Type{operationType, operationType}, false)
+		fn := getOrInsertLLVMIntrinsic(fmt.Sprintf("llvm.%s.v%di%d", operation, lanes, sourceBits), sig)
+		// ConstInt's unsigned constructor requires the bit pattern to fit
+		// the source lane, including for a negative lower bound.
+		value &= ^uint64(0) >> (64 - sourceBits)
+		return lfc.b.CreateCall(sig, fn, []llvm.Value{x, llvmSIMDIntegerSplat(laneType, lanes, value)}, name)
+	}
+	if info.lane == goALLCSIMDLaneInt {
+		x = bound(x, "smax", uint64(low), v.String()+suffix+".low")
+		x = bound(x, "smin", high, v.String()+suffix+".high")
+	} else {
+		x = bound(x, "umin", high, v.String()+suffix+".high")
+	}
+	return x
 }
