@@ -1140,20 +1140,14 @@ func cmdbootstrap() {
 		copyfile(pathf("%s/compile3", tooldir), pathf("%s/compile", tooldir), writeExec)
 	}
 
-	// If goexperiment == "", so that the first compiler was semantically
-	// identical to the second compiler, toolchain3 has converged and can
-	// be used as the final toolchain (or the final host toolchain in the
-	// case of a cross compile). Otherwise we need to do one more build.
-	if goexperiment != "" {
-		xprintf("Building commands for GOEXPERIMENT=%s convergence for %s/%s.\n", goexperiment, goos, goarch)
-		convergenceSpan := startSpan("GOEXPERIMENT convergence")
-		goInstall(toolenv(), goBootstrap, append(append(maybeTraceFlag("toolchainGOEXPRIMENT"), "-a"), toolsToInstall...)...)
-		convergenceSpan.done()
-		if debug {
-			run("", ShowOutput|CheckExit, pathf("%s/compile", tooldir), "-V=full")
-			copyfile(pathf("%s/compile3goexp", tooldir), pathf("%s/compile", tooldir), writeExec)
-		}
-	}
+	// Toolchain1 uses the native backend. Toolchain2 is the first compiler
+	// to emit LLVM code, so its own content ID still differs from toolchain3.
+	// GoALLC includes that ID in release builds too. Rebuild with the
+	// self-hosted compiler before checking the cache for stale commands.
+	xprintf("Building commands for LLVM convergence for %s/%s.\n", goos, goarch)
+	convergenceSpan := startSpan("LLVM convergence")
+	goInstall(toolenv(), goBootstrap, append(append(maybeTraceFlag("toolchainLLVM"), "-a"), toolsToInstall...)...)
+	convergenceSpan.done()
 
 	if goos == oldgoos && goarch == oldgoarch {
 		// Common case - not setting up for cross-compilation.
