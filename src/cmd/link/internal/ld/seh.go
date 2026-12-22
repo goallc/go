@@ -11,6 +11,7 @@ import (
 	"cmd/link/internal/sym"
 	"cmp"
 	"slices"
+	"strings"
 )
 
 var sehp struct {
@@ -51,12 +52,40 @@ func collectSEHAMD64(ctxt *Link) {
 		xdataOff int64
 	}
 	var entries []pdataEntry
+	addRange := func(s sym.LoaderSym, start, end int64, uw sym.LoaderSym) {
+		name := ctxt.SymName(uw)
+		off, cached := uwcache[name]
+		if !cached {
+			off = xdata.Size()
+			uwcache[name] = off
+			xdata.AddBytes(ldr.Data(uw))
+			// The SEH unwind data can contain relocations,
+			// make sure those are copied over.
+			uwrels := ldr.Relocs(uw)
+			for j := 0; j < uwrels.Count(); j++ {
+				r := uwrels.At(j)
+				rel, _ := xdata.AddRel(r.Type())
+				rel.SetOff(int32(off) + r.Off())
+				rel.SetSiz(r.Siz())
+				rel.SetSym(r.Sym())
+				rel.SetAdd(r.Add())
+			}
+		}
+		entries = append(entries, pdataEntry{fn: s, start: start, end: end, xdataOff: off})
+	}
 	for _, s := range ctxt.Textp {
 		if fi := ldr.FuncInfo(s); !fi.Valid() {
 			continue
 		}
 		p := ldr.SEHUnwindSym(s)
 		if p == 0 {
+			continue
+		}
+		// LLVM GoObj attaches UNWIND_INFO directly to a function. Native
+		// Go 1.28 attaches a go:sehpdata symbol with one or more PC ranges.
+		// Keep the native record validation below for all range tables.
+		if ldr.SymType(p) == sym.SSEHUNWINDINFO && strings.HasPrefix(ctxt.SymName(p), "go:sehuw.") {
+			addRange(s, 0, ldr.SymSize(s), p)
 			continue
 		}
 		data, rels := ldr.Data(p), ldr.Relocs(p)
@@ -78,25 +107,7 @@ func collectSEHAMD64(ctxt *Link) {
 				continue
 			}
 			uw := r.Sym()
-			name := ctxt.SymName(uw)
-			off, cached := uwcache[name]
-			if !cached {
-				off = xdata.Size()
-				uwcache[name] = off
-				xdata.AddBytes(ldr.Data(uw))
-				// The SEH unwind data can contain relocations,
-				// make sure those are copied over.
-				uwrels := ldr.Relocs(uw)
-				for j := 0; j < uwrels.Count(); j++ {
-					r := uwrels.At(j)
-					rel, _ := xdata.AddRel(r.Type())
-					rel.SetOff(int32(off) + r.Off())
-					rel.SetSiz(r.Siz())
-					rel.SetSym(r.Sym())
-					rel.SetAdd(r.Add())
-				}
-			}
-			entries = append(entries, pdataEntry{fn: s, start: start, end: end, xdataOff: off})
+			addRange(s, start, end, uw)
 		}
 	}
 	slices.SortFunc(entries, func(a, b pdataEntry) int {
