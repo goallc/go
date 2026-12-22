@@ -1163,7 +1163,7 @@ func symFlagNames(v uint8) []string {
 		{goobj.SymFlagDupok, "dupok"}, {goobj.SymFlagLocal, "local"},
 		{goobj.SymFlagTypelink, "typelink"}, {goobj.SymFlagLeaf, "leaf"},
 		{goobj.SymFlagNoSplit, "nosplit"}, {goobj.SymFlagReflectMethod, "reflect_method"},
-		{goobj.SymFlagGoType, "go_type"},
+		{goobj.SymFlagGoType, "go_type"}, {goobj.SymFlagWeakDef, "weak_def"},
 	} {
 		if v&item.bit != 0 {
 			out = append(out, item.name)
