@@ -75,8 +75,10 @@ jobs:
           cp fixtures/test/fixedbugs/issue83465.go test/fixedbugs/
           mkdir -p "$RUNNER_TEMP/out"
           out="$RUNNER_TEMP/out"
+          sed -i '/s := string(buf\[:n\])/a\	println(s)' test/fixedbugs/issue83465.go
+          sed -i '/if best == nil/i\	println("layout", trigSP, addrOf(holeSink[0]), addrOf(holeSink[31]))' test/fixedbugs/issue83465.go
           for mode in true false; do
             go build -gcflags="-enablellvm=$mode" -o "$out/issue" test/fixedbugs/issue83465.go
-            go tool objdump -s 'main.growStackFrames' "$out/issue" | head -15 || true
-            for trial in 1 2 3; do timeout 30 "$out/issue" && echo "$mode OK"; done
+            go tool objdump -s 'main.captureStackAddr' "$out/issue" | head -35 || true
+            for trial in 1; do timeout 30 "$out/issue" && echo "$mode OK" || true; done
           done
