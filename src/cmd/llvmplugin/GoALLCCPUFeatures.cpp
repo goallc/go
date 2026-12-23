@@ -187,12 +187,12 @@ bool isGoObjDuplicateOK(const GlobalObject &GO) {
   return Flag && (Flag->getZExtValue() & GoObjSymFlagDupok) != 0;
 }
 
-void markGoObjDuplicateOK(GlobalObject &GO) {
+void setGoObjFlags(GlobalObject &GO, unsigned Flags, unsigned Flags2 = 0) {
   Metadata *Operands[] = {
       ConstantAsMetadata::get(ConstantInt::get(
-          Type::getInt32Ty(GO.getContext()), GoObjSymFlagDupok)),
+          Type::getInt32Ty(GO.getContext()), Flags)),
       ConstantAsMetadata::get(
-          ConstantInt::get(Type::getInt32Ty(GO.getContext()), 0))};
+          ConstantInt::get(Type::getInt32Ty(GO.getContext()), Flags2))};
   GO.setMetadata(GoObjSymbolFlagsMD, MDNode::get(GO.getContext(), Operands));
 }
 
@@ -209,6 +209,8 @@ void eraseGoObjSourceSymbolIdentity(Function &F) {
 }
 
 void eraseFunctionBodyPreservingMetadata(Function &F) {
+  // Neither the resolver nor the dispatcher contains the original calls.
+  F.setMetadata("goobj.weak_calls", nullptr);
   // Function::deleteBody clears all function metadata, including the package
   // symbol index used by cross-package GoObj references. Remove only the old
   // basic blocks so the dispatcher retains the source definition's identity.
@@ -569,8 +571,12 @@ Expected<Function *> cloneVariant(Function &Source, StringRef Suffix,
   // complete FuncInfo node so every FuncID and FuncFlag keeps its runtime stack
   // semantics (gopanic, Wrapper, TopFrame, SPWrite, and future additions).
   eraseGoObjSourceSymbolIdentity(*Clone);
-  if (DuplicateOK)
-    markGoObjDuplicateOK(*Clone);
+  // The linker rewrites unreachable weak map calls only in PkgInit bodies.
+  // Each physical variant owns its own call relocations.
+  bool HasWeakCalls = Clone->getMetadata("goobj.weak_calls") != nullptr;
+  if (DuplicateOK || HasWeakCalls)
+    setGoObjFlags(*Clone, DuplicateOK ? GoObjSymFlagDupok : 0,
+                  HasWeakCalls ? GoObj::SymFlagPkgInit : 0);
   addTargetFeatures(*Clone, EnabledProfiles);
   Expected<bool> Specialized = specializeGuards(*Clone, Predicates);
   if (!Specialized)
@@ -592,7 +598,7 @@ Function *cloneResolver(Function &Source) {
   // source FuncInfo so GoObj emits valid PCSP and the source FuncID/FuncFlag
   // semantics also cover the first invocation.
   if (DuplicateOK)
-    markGoObjDuplicateOK(*Resolver);
+    setGoObjFlags(*Resolver, GoObjSymFlagDupok);
   eraseFunctionBodyPreservingMetadata(*Resolver);
   makeFramelessResolver(*Resolver);
   return Resolver;
@@ -710,7 +716,7 @@ Error multiversionFunction(Function &F, const CPUConfig &Config,
   Slot->setSection(".noptrdata");
   markGoObjNonPackage(*Slot);
   if (DuplicateOK)
-    markGoObjDuplicateOK(*Slot);
+    setGoObjFlags(*Slot, GoObjSymFlagDupok);
 
   eraseFunctionBodyPreservingMetadata(F);
   F.removeFnAttr(MultiversionAttr);
