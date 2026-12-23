@@ -10,11 +10,16 @@
 #include "llvm-c/Core.h"
 #include "llvm-c/Error.h"
 #include "llvm-c/TargetMachine.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/CodeGen/StackProtector.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/Config/llvm-config.h"
+#include "llvm/IR/DebugInfoMetadata.h"
+#include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/InstIterator.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Pass.h"
@@ -135,6 +140,43 @@ bool runPreCodeGenCallback(Module &M, TargetMachine &TM, CodeGenFileType,
   return false;
 }
 
+// Go 1.28 requires a breakpoint even for a reachable call whose inline
+// body was folded away. Reuse surviving locations where possible and leave
+// a single machine nop at each otherwise empty call site.
+static void materializeInlineMarks(Function &F) {
+  if (!F.getSubprogram())
+    return;
+  using Edge = std::pair<const DILocation *, const DISubprogram *>;
+  DenseSet<Edge> Live;
+  SmallVector<CallInst *, 8> Marks;
+  for (Instruction &I : instructions(F)) {
+    if (auto *II = dyn_cast<IntrinsicInst>(&I)) {
+      if (II->getIntrinsicID() == Intrinsic::sideeffect &&
+          I.getMetadata("goallc.inline.mark"))
+        Marks.push_back(II);
+      continue;
+    }
+    if (isa<PHINode, AllocaInst, CastInst, GetElementPtrInst>(I))
+      continue;
+    for (auto *Loc = I.getDebugLoc().get(); Loc && Loc->getInlinedAt();
+         Loc = Loc->getInlinedAt())
+      Live.insert({Loc->getInlinedAt(), Loc->getScope()->getSubprogram()});
+  }
+  for (CallInst *Mark : Marks) {
+    auto *Loc = Mark->getDebugLoc().get();
+    if (!Loc || !Loc->getInlinedAt() ||
+        !Live.insert({Loc->getInlinedAt(), Loc->getScope()->getSubprogram()})
+             .second) {
+      Mark->eraseFromParent();
+      continue;
+    }
+    auto *Ty = Mark->getFunctionType();
+    Mark->setCalledFunction(Ty, InlineAsm::get(Ty, "nop", "", true));
+    Mark->setMetadata("goallc.inline.mark", nullptr);
+    Mark->addFnAttr(Attribute::get(F.getContext(), "gc-leaf-function"));
+  }
+}
+
 class GoALLCPreISelPass final : public FunctionPass {
 public:
   static char ID;
@@ -144,6 +186,8 @@ public:
 
   bool runOnFunction(Function &F) override {
     assert(TM && "GoALLC pre-isel pass requires a target machine");
+    if (TM->getTargetTriple().isOSBinFormatGoObj())
+      materializeInlineMarks(F);
     if (Error Err = goallc::rewriteStatepoints(F, *TM)) {
       std::string Message = toString(std::move(Err));
       F.getContext().emitError(Message);

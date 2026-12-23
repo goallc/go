@@ -760,10 +760,8 @@ func (lfc *LLVMFuncContext) setDebugLocation(xpos src.XPos) {
 	lfc.b.SetCurrentDebugLocationMetadata(location)
 }
 
-// emitInlineMark preserves Go's exact source-level inline-body boundary using
-// LLVM's standard debug-label representation. The label is only a boundary
-// hint: final GoObj inline ranges still require a real machine instruction with
-// the corresponding DILocation/inlinedAt chain.
+// Keep the call site alive through optimization even if all instructions in
+// the inline body disappear. A debug label alone can be deleted by LLVM.
 func (lfc *LLVMFuncContext) emitInlineMark(v *Value) {
 	index := int(v.AuxInt32())
 	callPos := llvmSourcePos(base.Ctxt.InlTree.CallPos(index))
@@ -782,6 +780,13 @@ func (lfc *LLVMFuncContext) emitInlineMark(v *Value) {
 	location := GlobalCtxt.CreateDebugLocation(
 		callPos.RelLine(), callPos.RelCol(), scope, inlinedAt)
 	llvmDIBuilder.InsertLabelAtEnd(label, location, lfc.BBs[v.Block.ID])
+
+	saved := lfc.b.CurrentDebugLocationMetadata()
+	lfc.b.SetCurrentDebugLocationMetadata(location)
+	fn := getLLVMIntrinsicDeclaration("llvm.sideeffect")
+	anchor := lfc.b.CreateCall(fn.GlobalValueType(), fn, nil, "")
+	anchor.SetMetadata(GlobalCtxt.MDKindID("goallc.inline.mark"), GlobalCtxt.MDNode(nil))
+	lfc.b.SetCurrentDebugLocationMetadata(saved)
 }
 
 func varOffset(slot LocalSlot) int64 {
