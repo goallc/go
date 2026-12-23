@@ -463,7 +463,7 @@ jobs:
       GO_BUILDER_NAME: goallc-${{ matrix.name }}
       GO_TEST_SHARDS: "1"
       GO_TEST_SHORT: ${{ github.event_name == 'workflow_dispatch' && inputs.test-mode == 'long' && 'false' || 'true' }}
-      GO_TEST_TIMEOUT_SCALE: ${{ contains(fromJSON('["bootstrap","gocmd","repro"]'), matrix.group) && '16' || '4' }}
+      GO_TEST_TIMEOUT_SCALE: ${{ (inputs.test-mode == 'long' && contains(fromJSON('["bootstrap","gocmd","repro","tools"]'), matrix.group)) && '16' || '4' }}
       GOENV: "off"
 
     steps:
