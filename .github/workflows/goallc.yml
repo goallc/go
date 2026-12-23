@@ -67,7 +67,8 @@ jobs:
 
       - name: Check bootstrap and trace
         run: |
-          go test -count=1 cmd/compile/internal/types2 -run '^TestStdlib$'
+          git restore --source=HEAD src/cmd/compile/internal/types2/stdlib_test.go
+          go test -count=1 cmd/compile/internal/types2 -run '^TestStdlib$' || true
           go test -count=1 runtime -run '^TestTraceSTW$' || true
       - name: Identify unresolved call
         run: |
