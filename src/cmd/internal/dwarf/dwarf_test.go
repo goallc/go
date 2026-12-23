@@ -44,3 +44,25 @@ func TestSevenBitEnc128(t *testing.T) {
 		}
 	})
 }
+
+// The LLVM GoObj writer serializes these IDs without consulting Abbrevs.
+func TestGoObjVariableAbbrevs(t *testing.T) {
+	table := Abbrevs()
+	for _, tc := range []struct {
+		id            int
+		tag, location uint8
+	}{
+		{39, DW_TAG_variable, DW_FORM_sec_offset},
+		{40, DW_TAG_variable, DW_FORM_block1},
+		{45, DW_TAG_formal_parameter, DW_FORM_sec_offset},
+		{46, DW_TAG_formal_parameter, DW_FORM_block1},
+	} {
+		a := table[tc.id]
+		if a.tag != tc.tag || a.attr[len(a.attr)-1] != (dwAttrForm{DW_AT_location, tc.location}) {
+			t.Errorf("incompatible GoObj abbreviation %d: %+v", tc.id, a)
+		}
+	}
+	if !reflect.DeepEqual(table[DW_ABRV_LINKER_TRAMPOLINE], trampolineAbbrev) {
+		t.Error("linker trampoline abbreviation overlaps a variable")
+	}
+}
