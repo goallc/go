@@ -31,18 +31,16 @@ type llvmWriteBarrierPair struct {
 	right *int
 }
 
-// The compiler drains its function queue in reverse source order, so keep the
-// checks in emitted IR order rather than beside the two source declarations.
-// LLVM-LABEL: define goabiinternal void @codegen.llvmWriteBarrierZero(
-// LLVM-SAME: #[[WBATTR]] gc "goallc" {{.*}}{
-// LLVM: call void @goallc.gc.write.record(ptr null, ptr {{.*}}, i32 2)
-// LLVM: store ptr null
-// LLVM: store ptr null
 // LLVM-LABEL: define goabiinternal void @codegen.llvmWriteBarrierMove(
 // LLVM-SAME: #[[WBATTR]] gc "goallc" {{.*}}{
 // LLVM: call void @goallc.gc.write.record(
 // LLVM: store ptr
 // LLVM: store ptr
+// LLVM-LABEL: define goabiinternal void @codegen.llvmWriteBarrierZero(
+// LLVM-SAME: #[[WBATTR]] gc "goallc" {{.*}}{
+// LLVM: call void @goallc.gc.write.record(ptr null, ptr {{.*}}, i32 2)
+// LLVM: store ptr null
+// LLVM: store ptr null
 // LLVM: attributes #[[WBATTR]] = { {{.*}}"go-async-unsafe"{{.*}} }
 func llvmWriteBarrierMove(dst, src *llvmWriteBarrierPair) {
 	*dst = *src

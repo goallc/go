@@ -88,6 +88,10 @@ func llvmStackArgumentMemoryHome(x llvmArgumentStringArray) int {
 // LLVM-NOT: load [2 x { ptr, i64 }]
 // LLVM: ret i64
 //
+// LLVM-LABEL: define goabiinternal i64 @codegen.llvmDirectRegisterArgument(i64 %x)
+// LLVM-NOT: alloca
+// LLVM: add i64 %x, 1
+// LLVM: ret i64
 // LLVM-LABEL: define goabiinternal i64 @codegen.llvmForwardIndirectStackArgumentMemory(
 // LLVM-NOT: load [2 x { ptr, i64 }]
 // LLVM: call goabiinternal i64 %
@@ -132,10 +136,6 @@ func llvmForwardInterfaceStackArgumentMemory(reader llvmArgumentArrayReader, x l
 // A register-assigned parameter that Go SSA can use directly remains an LLVM
 // SSA value and does not acquire a memory home.
 //
-// LLVM-LABEL: define goabiinternal i64 @codegen.llvmDirectRegisterArgument(i64 %x)
-// LLVM-NOT: alloca
-// LLVM: add i64 %x, 1
-// LLVM: ret i64
 func llvmDirectRegisterArgument(x int) int {
 	return x + 1
 }

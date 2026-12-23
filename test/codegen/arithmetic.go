@@ -228,6 +228,17 @@ func AddAddSubSimplify(a, b, c int) int {
 	return r
 }
 
+func AddSubSubSimplify(a, b, c int) int {
+	// amd64:"LEAQ" -"SUBQ"
+	// arm64:"ADD" -"SUB"
+	// loong64:"ADDV" -"SUBV"
+	// mips:"ADD" -"SUB"
+	// mips64:"ADDV" -"SUBV"
+	// ppc64x:-"SUB"
+	// riscv64:"ADD" -"SUB"
+	return a + (b - (a - c))
+}
+
 func NegToInt32(a int) int {
 	// riscv64: "NEGW" -"MOVW"
 	r := int(int32(-a))
@@ -403,7 +414,7 @@ func Pow2Divs(n1 uint, n2 int) (uint, int) {
 
 // Check that constant divisions get turned into MULs
 func ConstDivs(n1 uint, n2 int) (uint, int) {
-	// amd64: "MOVQ [$]-1085102592571150095" "MULQ" -"DIVQ"
+	// amd64: "MOVQ [$]-1085102592571150095" `MULX?Q` -"DIVQ"
 	// 386: "MOVL [$]-252645135" "MULL" -"DIVL"
 	// arm64: `MOVD` `UMULH` -`DIV`
 	// arm: `MOVW` `MUL` -`.*udiv`
@@ -416,6 +427,12 @@ func ConstDivs(n1 uint, n2 int) (uint, int) {
 	b := n2 / 17 // signed
 
 	return a, b
+}
+
+func ConstDiv7(n uint32) uint32 {
+	// wasm:1`I64Mul` -`I64DivU`
+	// wasm32:1`I64Mul` -`I64DivU`
+	return n / 7
 }
 
 func FloatDivs(a []float32) float32 {
@@ -463,7 +480,7 @@ func Pow2DivisibleSigned(n1, n2 int) (bool, bool) {
 
 // Check that constant modulo divs get turned into MULs
 func ConstMods(n1 uint, n2 int) (uint, int) {
-	// amd64: "MOVQ [$]-1085102592571150095" "MULQ" -"DIVQ"
+	// amd64: "MOVQ [$]-1085102592571150095" `MULX?Q` -"DIVQ"
 	// 386: "MOVL [$]-252645135" "MULL" -".*DIVL"
 	// arm64: `MOVD` `UMULH` -`DIV`
 	// arm: `MOVW` `MUL` -`.*udiv`
@@ -770,7 +787,8 @@ func Int64Min(a, b int64) int64 {
 	// amd64: "CMPQ" "CMOVQLT"
 	// arm64: "CMP" "CSEL"
 	// riscv64/rva20u64:"BLT "
-	// riscv64/rva22u64,riscv64/rva23u64:"MIN "
+	// riscv64/rva22u64:"MIN "
+	// riscv64/rva23u64:"MIN "
 	return min(a, b)
 }
 
@@ -778,7 +796,8 @@ func Int64Max(a, b int64) int64 {
 	// amd64: "CMPQ" "CMOVQGT"
 	// arm64: "CMP" "CSEL"
 	// riscv64/rva20u64:"BLT "
-	// riscv64/rva22u64,riscv64/rva23u64:"MAX "
+	// riscv64/rva22u64:"MAX "
+	// riscv64/rva23u64:"MAX "
 	return max(a, b)
 }
 
@@ -786,7 +805,8 @@ func Uint64Min(a, b uint64) uint64 {
 	// amd64: "CMPQ" "CMOVQCS"
 	// arm64: "CMP" "CSEL"
 	// riscv64/rva20u64:"BLTU"
-	// riscv64/rva22u64,riscv64/rva23u64:"MINU"
+	// riscv64/rva22u64:"MINU"
+	// riscv64/rva23u64:"MINU"
 	return min(a, b)
 }
 
@@ -794,7 +814,8 @@ func Uint64Max(a, b uint64) uint64 {
 	// amd64: "CMPQ" "CMOVQHI"
 	// arm64: "CMP" "CSEL"
 	// riscv64/rva20u64:"BLTU"
-	// riscv64/rva22u64,riscv64/rva23u64:"MAXU"
+	// riscv64/rva22u64:"MAXU"
+	// riscv64/rva23u64:"MAXU"
 	return max(a, b)
 }
 
@@ -840,4 +861,30 @@ func mulneg17293822569102704640(a uint64) uint64 {
 	// arm64: "NEG R[0-9]+<<60" -"LSL"
 	// ppc64x:"SLD [$]60" "NEG"
 	return a * 17293822569102704640
+}
+
+// Verify that associative constant-folding rules fold constants with
+// different 64-bit SSA types (e.g. Const64 <int64> from an inlined helper
+// converted to uint64, paired with Const64 <uint64>). See issue 80271.
+func mixedSubHelper(x uint64, z int64) uint64 { return (10 - x) - uint64(z) }
+func mixedXorHelper(x uint64, z int64) uint64 { return (x ^ 5) ^ uint64(z) }
+func mixedMulHelper(x uint64, z int64) uint64 { return (x * 7) * uint64(z) }
+
+func mixedTypeSubFold(x uint64) uint64 {
+	// amd64:"ADDQ [$]-7" -"ADDQ [$]-10"
+	// riscv64:"ADDI [$]-7" -"ADDI [$]-10"
+	return mixedSubHelper(x, 3)
+}
+
+func mixedTypeXorFold(x uint64) uint64 {
+	// amd64:"XORQ [$]6" -"XORQ [$]5" -"XORQ [$]3"
+	// riscv64:"XORI [$]6" -"XORI [$]5" -"XORI [$]3"
+	return mixedXorHelper(x, 3)
+}
+
+func mixedTypeMulFold(x uint64) uint64 {
+	// amd64:"IMUL3?Q [$]77" -"[$]7," -"[$]11,"
+	// arm64:"MOVD [$]77" -"MOVD [$]7," -"MOVD [$]11,"
+	// riscv64:"MOV [$]77" -"MOV [$]7," -"MOV [$]11,"
+	return mixedMulHelper(x, 11)
 }

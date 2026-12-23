@@ -24,33 +24,33 @@ package codegen
 //
 // Defer's observable copies remain volatile. Only the subsequent value
 // assignment from the completed snapshot uses an aggregate load/store.
+// LLVM-LABEL: define goabiinternal ptr @codegen.llvmFrameSnapshot(
+// LLVM: [[SNAPSHOT:%.*]] = alloca %codegen.llvmFrameRecord
+// LLVM: [[INITIAL:%.*]] = load %codegen.llvmFrameRecord, ptr %source
+// LLVM-NEXT: store %codegen.llvmFrameRecord [[INITIAL]], ptr %.result0
+// LLVM: [[SAVED:%.*]] = load %codegen.llvmFrameRecord, ptr %.result0
+//
+// Both creating and consuming a value snapshot retain the original type.
+// LLVM-NEXT: store %codegen.llvmFrameRecord [[SAVED]], ptr [[SNAPSHOT]]
+// LLVM: [[RESTORED:%.*]] = load %codegen.llvmFrameRecord, ptr [[SNAPSHOT]]
+// LLVM-NEXT: store %codegen.llvmFrameRecord [[RESTORED]], ptr %.result0
 // LLVM-LABEL: define goabiinternal void @codegen.llvmFrameDeferred(
 // LLVM: call void @llvm.memmove.p0.p0.i64({{.*}}i64 80, i1 true)
 // LLVM: call void @llvm.memmove.p0.p0.i64({{.*}}i64 80, i1 true)
 // LLVM: [[DEFERRED:%.*]] = load %codegen.llvmFrameRecord, ptr {{.*}}.snapshot
 // LLVM-NEXT: store %codegen.llvmFrameRecord [[DEFERRED]], ptr %.result0
 //
-// Both creating and consuming a value snapshot retain the original type.
-// LLVM-LABEL: define goabiinternal ptr @codegen.llvmFrameSnapshot(
-// LLVM: [[SNAPSHOT:%.*]] = alloca %codegen.llvmFrameRecord
-// LLVM: [[INITIAL:%.*]] = load %codegen.llvmFrameRecord, ptr %source
-// LLVM-NEXT: store %codegen.llvmFrameRecord [[INITIAL]], ptr %.result0
-// LLVM: [[SAVED:%.*]] = load %codegen.llvmFrameRecord, ptr %.result0
-// LLVM-NEXT: store %codegen.llvmFrameRecord [[SAVED]], ptr [[SNAPSHOT]]
-// LLVM: [[RESTORED:%.*]] = load %codegen.llvmFrameRecord, ptr [[SNAPSHOT]]
-// LLVM-NEXT: store %codegen.llvmFrameRecord [[RESTORED]], ptr %.result0
-//
 // Pointer-free copies remain byte copies, avoiding large first-class values.
-// LLVM-LABEL: define goabiinternal void @codegen.llvmFrameBytes(
-// LLVM-NOT: load [80 x i8]
-// LLVM: call void @llvm.memmove.p0.p0.i64({{.*}}i64 80, i1 false)
-// LLVM: ret void
-//
-// Heap assignment still records its bulk write barrier before the copy.
 // LLVM-LABEL: define goabiinternal void @codegen.llvmFrameAssign(
 // LLVM: call goabiinternal void @runtime.wbMove(
 // LLVM: [[ASSIGN:%.*]] = load %codegen.llvmFrameRecord, ptr %src
 // LLVM-NEXT: store %codegen.llvmFrameRecord [[ASSIGN]], ptr %dst
+//
+// Heap assignment still records its bulk write barrier before the copy.
+// LLVM: ret void
+// LLVM-LABEL: define goabiinternal void @codegen.llvmFrameBytes(
+// LLVM-NOT: load [80 x i8]
+// LLVM: call void @llvm.memmove.p0.p0.i64({{.*}}i64 80, i1 false)
 // LLVM: ret void
 // LLVM-LABEL: define goabiinternal void @codegen.llvmFrameReturn(
 // LLVM: [[DIRECT:%.*]] = load %codegen.llvmFrameRecord, ptr %source

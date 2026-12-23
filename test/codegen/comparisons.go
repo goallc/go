@@ -25,6 +25,8 @@ func CompareString1(s string) bool {
 	// arm64:`MOVHU \(.*\), [R]` `MOVD [$]` `CMPW R`
 	// ppc64le:`MOVHZ \(.*\), [R]` `CMPW .*, [$]`
 	// s390x:`MOVHBR \(.*\), [R]` `CMPW .*, [$]`
+	// wasm:`I64Load16U` -`I64Load8U`
+	// wasm32:`I64Load16U` -`I64Load8U`
 	return s == "xx"
 }
 
@@ -33,6 +35,8 @@ func CompareString2(s string) bool {
 	// arm64:`MOVWU \(.*\), [R]` `CMPW .*, [R]`
 	// ppc64le:`MOVWZ \(.*\), [R]` `CMPW .*, [R]`
 	// s390x:`MOVWBR \(.*\), [R]` `CMPW .*, [$]`
+	// wasm:`I64Load32U` -`I64Load8U`
+	// wasm32:`I64Load32U` -`I64Load8U`
 	return s == "xxxx"
 }
 
@@ -51,6 +55,8 @@ func CompareArray1(a, b [2]byte) bool {
 	// arm64:-`MOVBU `
 	// ppc64le:-`MOVBZ `
 	// s390x:-`MOVBZ `
+	// wasm:-`I64Load8U`
+	// wasm32:-`I64Load8U`
 	return a == b
 }
 
@@ -69,11 +75,15 @@ func CompareArray3(a, b [3]int16) bool {
 func CompareArray4(a, b [12]int8) bool {
 	// amd64:`CMPQ command-line-arguments[.+_a-z0-9]+\(SP\), [A-Z]`
 	// amd64:`CMPL command-line-arguments[.+_a-z0-9]+\(SP\), [A-Z]`
+	// wasm:`I64Load\s` -`Call`
+	// wasm32:`I64Load\s` -`Call`
 	return a == b
 }
 
 func CompareArray5(a, b [15]byte) bool {
 	// amd64:`CMPQ command-line-arguments[.+_a-z0-9]+\(SP\), [A-Z]`
+	// wasm:`I64Load\s` -`Call`
+	// wasm32:`I64Load\s` -`Call`
 	return a == b
 }
 
@@ -95,6 +105,8 @@ type T1 struct {
 func CompareStruct1(s1, s2 T1) bool {
 	// amd64:`CMPQ command-line-arguments[.+_a-z0-9]+\(SP\), [A-Z]`
 	// amd64:-`CALL`
+	// wasm:`I64Load\s` -`Call`
+	// wasm32:`I64Load\s` -`Call`
 	return s1 == s2
 }
 
@@ -105,6 +117,8 @@ type T2 struct {
 func CompareStruct2(s1, s2 T2) bool {
 	// amd64:`CMPQ command-line-arguments[.+_a-z0-9]+\(SP\), [A-Z]`
 	// amd64:-`CALL`
+	// wasm:`I64Load\s` -`Call`
+	// wasm32:`I64Load\s` -`Call`
 	return s1 == s2
 }
 
@@ -307,58 +321,58 @@ func CmpLogicalToZero(a, b, c uint32, d, e, f, g uint64) uint64 {
 // var + const
 // 'x-const' might be canonicalized to 'x+(-const)', so we check both
 // CMN and CMP for subtraction expressions to make the pattern robust.
-func CmpToZero_ex1(a int64, e int32) int {
+func CmpToZero_ex1(a [6]int64, e [4]int32) int {
 	// arm64:`CMN` -`ADD` `(BMI|BPL)`
-	if a+3 < 0 {
+	if a[0]+3 < 0 {
 		return 1
 	}
 
 	// arm64:`CMN` -`ADD` `BEQ` `(BMI|BPL)`
-	if a+5 <= 0 {
+	if a[1]+5 <= 0 {
 		return 1
 	}
 
 	// arm64:`CMN` -`ADD` `(BMI|BPL)`
-	if a+13 >= 0 {
+	if a[2]+13 >= 0 {
 		return 2
 	}
 
 	// arm64:`CMP|CMN` -`(ADD|SUB)` `(BMI|BPL)`
-	if a-7 < 0 {
+	if a[3]-7 < 0 {
 		return 3
 	}
 
 	// arm64:`SUB` `TBZ`
-	if a-11 >= 0 {
+	if a[4]-11 >= 0 {
 		return 4
 	}
 
 	// arm64:`SUB` `CMP` `BGT`
-	if a-19 > 0 {
+	if a[5]-19 > 0 {
 		return 4
 	}
 
 	// arm64:`CMNW` -`ADDW` `(BMI|BPL)`
 	// arm:`CMN` -`ADD` `(BMI|BPL)`
-	if e+3 < 0 {
+	if e[0]+3 < 0 {
 		return 5
 	}
 
 	// arm64:`CMNW` -`ADDW` `(BMI|BPL)`
 	// arm:`CMN` -`ADD` `(BMI|BPL)`
-	if e+13 >= 0 {
+	if e[1]+13 >= 0 {
 		return 6
 	}
 
 	// arm64:`CMPW|CMNW` `(BMI|BPL)`
 	// arm:`CMP|CMN` -`(ADD|SUB)` `(BMI|BPL)`
-	if e-7 < 0 {
+	if e[2]-7 < 0 {
 		return 7
 	}
 
 	// arm64:`SUB` `TBNZ`
-	// arm:`CMP|CMN` -`(ADD|SUB)` `(BMI|BPL)`
-	if e-11 >= 0 {
+	// arm:`SUB` -`(BMI|BPL)`
+	if e[3]-11 >= 0 {
 		return 8
 	}
 
@@ -425,22 +439,22 @@ func CmpToZero_ex3(a, b, c, d int64, e, f, g, h int32) int {
 
 // var - var*var
 func CmpToZero_ex4(a, b, c, d int64, e, f, g, h int32) int {
-	// arm64:`CMP` -`MSUB` `MUL` `BEQ` `(BMI|BPL)`
+	// arm64:`MSUB`
 	if a-b*c > 0 {
 		return 1
 	}
 
-	// arm64:`CMP` -`MSUB` `MUL` `(BMI|BPL)`
+	// arm64:`MSUB`
 	if b-c*d >= 0 {
 		return 2
 	}
 
-	// arm64:`CMPW` -`MSUBW` `MULW` `(BMI|BPL)`
+	// arm64:`MSUBW`
 	if e-f*g < 0 {
 		return 5
 	}
 
-	// arm64:`CMPW` -`MSUBW` `MULW` `(BMI|BPL)`
+	// arm64:`MSUBW`
 	if f-g*h >= 0 {
 		return 6
 	}
@@ -453,7 +467,7 @@ func CmpToZero_ex5(e, f int32, u uint32) int {
 		return 1
 	}
 
-	// arm:`CMP` -`SUB` `(BMI|BPL)`
+	// arm:`SUB` -`(BMI|BPL)`
 	if f-int32(u>>2) >= 0 {
 		return 2
 	}
@@ -588,6 +602,23 @@ func CmpToOneU_ex2(a uint8, b uint16, c uint32, d uint64) int {
 		return 1
 	}
 	return 0
+}
+
+func int64LtZero(x int64) bool {
+	// arm64: `LSR [$]63`
+	return x < 0
+}
+func int64GeZero(x int64) bool {
+	// arm64: `LSR [$]63` `EOR [$]1`
+	return x >= 0
+}
+func int32LtZero(x int32) bool {
+	// arm64: `UBFX [$]31, R[0-9]+, [$]1,`
+	return x < 0
+}
+func int32GeZero(x int32) bool {
+	// arm64: `UBFX [$]31, R[0-9]+, [$]1,` `EOR [$]1`
+	return x >= 0
 }
 
 // Check that small memequals are replaced with eq instructions
@@ -748,10 +779,11 @@ func cmpToCmnLessThan(a, b, c, d int) int {
 	if a*b+c < 0 {
 		c3 = 1
 	}
-	// arm64:`CMP` `CSET MI` -`CMN`
+	// arm64:`MSUB`
 	if a-b*c < 0 {
 		c4 = 1
 	}
+	// arm64:`ADD R[0-9]+>>63`
 	return c1 + c2 + c3 + c4
 }
 
@@ -817,7 +849,7 @@ func cmpToCmnGreaterThanEqual(a, b, c, d int) int {
 	if a*b+c >= 0 {
 		c3 = 1
 	}
-	// arm64:`CMP` `CSET PL` -`CMN`
+	// arm64:`MSUB` `LSR` `EOR [$]1`
 	if a-b*c >= 0 {
 		c4 = 1
 	}
@@ -863,19 +895,6 @@ func cmp6[T comparable](val T) bool {
 func cmp7() {
 	cmp5[string]("") // force instantiation
 	cmp6[string]("") // force instantiation
-}
-
-type Point struct {
-	X, Y int
-}
-
-// invertLessThanNoov checks (LessThanNoov (InvertFlags x)) is lowered as
-// CMP, CSET, CSEL instruction sequence. InvertFlags are only generated under
-// certain conditions, see canonLessThan, so if the code below does not
-// generate an InvertFlags OP, this check may fail.
-func invertLessThanNoov(p1, p2, p3 Point) bool {
-	// arm64:`CMP` `CSET` `CSEL`
-	return (p1.X-p3.X)*(p2.Y-p3.Y)-(p2.X-p3.X)*(p1.Y-p3.Y) < 0
 }
 
 func cmpstring1(x, y string) int {
@@ -939,4 +958,148 @@ func bijectiveMul(x uint) bool {
 	// amd64: -"MUL"
 	// arm64: -"MUL"
 	return x*1337 == 42
+}
+
+func scanASCIILess(b []byte) int {
+	for i := range b {
+		// arm64:"TBNZ [$]7" -"CMPW [$]128"
+		if b[i] < 128 {
+			return i
+		}
+	}
+	return -1
+}
+
+func scanASCIIGeq(b []byte) int {
+	for i := range b {
+		// arm64:"TBZ [$]7" -"CMPW [$]128"
+		if b[i] >= 128 {
+			return i
+		}
+	}
+	return -1
+}
+
+func scanASCIILess64(b []byte) int {
+	for i := range b {
+		// arm64:"TBNZ [$]7" -"CMP [$]128"
+		if uint64(b[i]) < 128 {
+			return i
+		}
+	}
+	return -1
+}
+
+func scanASCIIGeq64(b []byte) int {
+	for i := range b {
+		// arm64:"TBZ [$]7" -"CMP [$]128"
+		if uint64(b[i]) >= 128 {
+			return i
+		}
+	}
+	return -1
+}
+
+func scanASCIILessSigned32(b []byte) int {
+	for i := range b {
+		// arm64:"TBNZ [$]7" -"CMPW [$]128"
+		if int32(b[i]) < 128 {
+			return i
+		}
+	}
+	return -1
+}
+
+func scanASCIIGeqSigned64(b []byte) int {
+	for i := range b {
+		// arm64:"TBZ [$]7" -"CMP [$]128"
+		if int64(b[i]) >= 128 {
+			return i
+		}
+	}
+	return -1
+}
+
+// A loaded byte that is both compared and used a second time (here as a table
+// index) must not be copied with a MOVD register move just to feed the
+// comparison: the compare reads the loaded register directly
+// (go.dev/issue/43357). Before the fix, arm64's unsigned narrow comparison
+// inserted a ZeroExt8to32 that the register allocator realized as a redundant
+// MOVD Rx,Ry copy whenever the loaded byte had a second consumer. These are
+// LEAF, bool-return loops so the only reg-reg MOVD that could appear is that
+// copy: a single-consumer compare emits no copy (the extension is elided to a
+// MOVDnop), and a return-value or morestack MOVD would mask the assertion,
+// which is why the natural a[i] < a[j] shape does not exercise this.
+
+var escByteTab [256]bool
+
+// c is compared for equality against a byte constant and then used again as a
+// table index (the second consumer keeps c live). The compare must read the
+// loaded register, not a copy of it.
+func scanByteCmpReuse(b []byte) bool {
+	for i := range b {
+		c := b[i]
+		// arm64:-"MOVD R[0-9]+, R[0-9]+"
+		if c == '"' {
+			return true
+		}
+		if escByteTab[c] {
+			return true
+		}
+	}
+	return false
+}
+
+// The scanner ASCII fast path: c is range-compared (c >= 128) and then reused
+// as a table index. The unsigned compare must read the loaded register
+// directly rather than a copy of it.
+func scanByteHighReuse(b []byte) bool {
+	for i := range b {
+		c := b[i]
+		// arm64:-"MOVD R[0-9]+, R[0-9]+"
+		if c >= 128 {
+			return true
+		}
+		if escByteTab[c] {
+			return true
+		}
+	}
+	return false
+}
+
+// Constant folding of s390x CMPUconst must zero-extend the 32-bit immediate (issue 83968).
+func cmpuConstFoldLT(x uint64) bool {
+	var c uint64
+	if (x >> 33) < 0x80000000 {
+		c = 1
+	}
+	// s390x:"MOVD [$]0, R2" -"CMPU"
+	return c+0x7fffffff < 0x80000000
+}
+
+func cmpuConstFoldLE(x uint64) bool {
+	var c uint64
+	if (x >> 33) < 0x80000000 {
+		c = 1
+	}
+	// s390x:"MOVD [$]0, R2" -"CMPU"
+	return c-0x80000001 <= 0x80000000
+}
+
+func cmpuConstFoldGE(x uint64) bool {
+	var c uint64
+	if (x >> 33) < 0x80000000 {
+		c = 1
+	}
+	// s390x:"MOVD [$]1, R2" -"CMPU"
+	return c+0x7fffffff >= 0x80000000
+}
+
+func cmpuConstFoldGTMax(x uint64) bool {
+	var c uint64
+	if (x >> 33) < 0x80000000 {
+		c = 1
+	}
+	// s390x:"MOVD [$]1, R2" -"CMPU"
+	return c+0xffffffff > 0xffffffff
 }

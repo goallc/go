@@ -12,18 +12,18 @@ package codegen
 // LLVM: call void @llvm.memset.p0.i64(ptr align 8 {{%.*}}, i8 0, i64 40
 // LLVM: call goabiinternal void @codegen.mutateLocal(
 // LLVM: call goabiinternal void @codegen.safepoint()
-// LLVM-LABEL: define goabiinternal void @codegen.stackParameterAcrossSafepoints(
-// LLVM-SAME: ptr byval([2 x ptr]) align 8 %value)
-// LLVM-NOT: alloca [2 x ptr]
-// LLVM: call goabiinternal void @codegen.mutatePointerArray(ptr %value)
-// LLVM: call goabiinternal void @codegen.safepoint()
-// LLVM: call goabiinternal void @codegen.mutatePointerArray(ptr %value)
 // LLVM-LABEL: define goabiinternal void @codegen.parameterAcrossSafepoints(
 // LLVM-SAME: ptr byval(%codegen.pointerLocal) align 8 %value)
 // LLVM-NOT: alloca %codegen.pointerLocal
 // LLVM: call goabiinternal void @codegen.mutateLocal(ptr %value, i1 false)
 // LLVM: call goabiinternal void @codegen.safepoint()
 // LLVM: call goabiinternal void @codegen.mutateLocal(ptr %value, i1 true)
+// LLVM-LABEL: define goabiinternal void @codegen.stackParameterAcrossSafepoints(
+// LLVM-SAME: ptr byval([2 x ptr]) align 8 %value)
+// LLVM-NOT: alloca [2 x ptr]
+// LLVM: call goabiinternal void @codegen.mutatePointerArray(ptr %value)
+// LLVM: call goabiinternal void @codegen.safepoint()
+// LLVM: call goabiinternal void @codegen.mutatePointerArray(ptr %value)
 
 type pointerLocal struct {
 	first  *int

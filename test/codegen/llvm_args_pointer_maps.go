@@ -10,30 +10,30 @@ package codegen
 // LLVM-SAME: ptr goret(%codegen.pointerAggregate) align 8 "goretindex"="15" %.result15)
 // The first field's redundant zero is removed, but every field must be
 // initialized before the aggregate becomes observable at the call.
-// LLVM: [[RAW_SECOND:%.*]] = getelementptr i8, ptr %.result15, i64 16
-// LLVM: [[RAW_SCALAR:%.*]] = getelementptr i8, ptr %.result15, i64 8
-// LLVM: [[RAW_FIRST:%.*]] = getelementptr i8, ptr %.result15, i64 0
+// LLVM-DAG: [[RAW_SECOND:%.*]] = getelementptr i8, ptr %.result15, i64 16
+// LLVM-DAG: [[RAW_SCALAR:%.*]] = getelementptr i8, ptr %.result15, i64 8
+// LLVM-DAG: [[RAW_FIRST:%.*]] = getelementptr i8, ptr %.result15, i64 0
 // LLVM: store i64 0, ptr [[RAW_SCALAR]]
 // LLVM: store ptr null, ptr [[RAW_SECOND]]
 // LLVM: store ptr %first, ptr [[RAW_FIRST]]
 // LLVM: call goabiinternal void @codegen.observePointerAggregate(ptr %.result15)
 // LLVM: call goabiinternal void @codegen.safepoint()
 // LLVM: store ptr %second, ptr [[RAW_SECOND]]
+// LLVM-LABEL: define goabiinternal {{.*}} @codegen.deferredAggregateResult(
+// LLVM-SAME: ptr goret(%codegen.pointerAggregate) align 8 "goallc.defer_result" "goretindex"="15" %.result15)
 // LLVM-LABEL: define goabiinternal {{.*}} @codegen.partiallyInitializedAggregateResult(
 // LLVM-SAME: ptr goret(%codegen.pointerAggregate) align 8 "goretindex"="15" %.result15)
 // LLVM: call goabiinternal void @codegen.safepoint()
 // LLVM: call goabiinternal void @codegen.safepoint()
 // LLVM: store %codegen.pointerAggregate {{%.*}}, ptr %.result15
-// LLVM-LABEL: define goabiinternal {{.*}} @codegen.deferredAggregateResult(
-// LLVM-SAME: ptr goret(%codegen.pointerAggregate) align 8 "goallc.defer_result" "goretindex"="15" %.result15)
-// LLVM-LABEL: define goabiinternal {{.*}} @codegen.initializedPointerResult(
-// LLVM-SAME: ptr goret(ptr) align 8 "goretindex"="16" %.result16)
-// LLVM: call goabiinternal void @codegen.safepoint()
-// LLVM: store ptr %pointer, ptr %.result16
 // LLVM-LABEL: define goabiinternal { ptr, ptr } @codegen.liveAggregateStackArgument(
 // LLVM-SAME: ptr byval(%codegen.pointerAggregate) align 8 %value)
 // LLVM: load %codegen.pointerAggregate, ptr %value
 // LLVM: call goabiinternal void @codegen.safepoint()
+// LLVM-LABEL: define goabiinternal {{.*}} @codegen.initializedPointerResult(
+// LLVM-SAME: ptr goret(ptr) align 8 "goretindex"="16" %.result16)
+// LLVM: call goabiinternal void @codegen.safepoint()
+// LLVM: store ptr %pointer, ptr %.result16
 // LLVM-LABEL: define goabiinternal ptr @codegen.liveScalarStackArgument(
 // LLVM-SAME: ptr byval(ptr) align 8 %pointer)
 // LLVM: load ptr, ptr %pointer

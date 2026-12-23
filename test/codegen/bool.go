@@ -328,3 +328,36 @@ func boolCompare2(p, q *bool) int {
 	}
 	return 7
 }
+
+func branchlessBoolToUint8(b bool) (r uint8) {
+	if b {
+		r = 1
+	}
+	return
+}
+
+func xorBranchlessBoolToUintFoldsIntoCompare(x, y int) uint8 {
+	// amd64:"SETNE" "CMPQ" -"XOR"
+	return branchlessBoolToUint8(x == y) ^ 1
+}
+
+func otherXorBranchlessBoolToUintRemovesNot(a bool) uint8 {
+	// amd64:"XORL [$]2" -"XORL [$]1" -"XORL [$]3"
+	return branchlessBoolToUint8(!a) ^ 3
+}
+
+// Issue #84033: riscv64 bool ops must ignore bits above the low byte.
+func boolEq(a, b bool) bool {
+	// riscv64:"XOR " "XORI [$]1" -"MOVBU" -"SEQZ"
+	return a == b
+}
+
+func boolNeq(a, b bool) bool {
+	// riscv64:"XOR " -"XORI" -"MOVBU" -"SNEZ"
+	return a != b
+}
+
+func boolNot(a bool) bool {
+	// riscv64:"XORI [$]1" -"MOVBU" -"SEQZ"
+	return !a
+}

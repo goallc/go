@@ -19,11 +19,9 @@ package codegen
 // LLVM-NEXT: unreachable
 // LLVM: declare goabiinternal void @runtime.panicmem() #[[PANIC_ATTR:[0-9]+]]
 //
-// LLVM-LABEL: define goabiinternal i64 @codegen.llvmExplicitNilcheckGoObj(ptr %p)
-// LLVM: call goabiinternal void @runtime.panicmem(), !dbg ![[PANIC_LOC:[0-9]+]]
-//
 // LLVM-LABEL: define goabiinternal i64 @codegen.llvmExplicitNilcheckTwice(ptr %p, ptr %q)
 // LLVM-NOT: llvm.goallc.nilcheck
+//
 // LLVM: icmp eq ptr %p, null
 // LLVM: call goabiinternal void @runtime.panicmem()
 // LLVM-NEXT: unreachable
@@ -34,6 +32,8 @@ package codegen
 // LLVM: [[SECOND_CONT:nilcheck\.notnil[0-9]*]]:
 // LLVM: load i64, ptr %p
 // LLVM: load i64, ptr %q
+// LLVM-LABEL: define goabiinternal i64 @codegen.llvmExplicitNilcheckGoObj(ptr %p)
+// LLVM: call goabiinternal void @runtime.panicmem(), !dbg ![[PANIC_LOC:[0-9]+]]
 //
 // LLVM-LABEL: define goabiinternal i64 @codegen.llvmExplicitNilcheck(ptr %p)
 // LLVM-NOT: llvm.goallc.nilcheck

@@ -9,6 +9,7 @@ package codegen
 import (
 	"encoding/binary"
 	"runtime"
+	"unsafe"
 )
 
 // ------------- //
@@ -17,6 +18,7 @@ import (
 
 func load_le64(b []byte) uint64 {
 	// amd64:`MOVQ \(.*\),` -`MOV[BWL] [^$]` -`OR`
+	// riscv64:-`MOV \(X[0-9]+\), X[0-9]+`
 	// s390x:`MOVDBR \(.*\),`
 	// arm64:`MOVD \(R[0-9]+\),` -`MOV[BHW]`
 	// loong64:`MOVV \(R[0-9]+\),`
@@ -67,6 +69,14 @@ func load_le16(b []byte) uint16 {
 	return binary.LittleEndian.Uint16(b)
 }
 
+// A combined load that is shared by two OR expressions must still be found.
+func load_le16_shared(b []byte, x, y uint16) (uint16, uint16) {
+	// amd64:`MOVWLZX \(.*\),` -`MOVB`
+	// arm64:`MOVHU \(R[0-9]+\),` -`MOVB`
+	v := uint16(b[0]) | uint16(b[1])<<8
+	return v | x, v | y
+}
+
 func load_le16_idx(b []byte, idx int) uint16 {
 	// amd64:`MOVWLZX \(.*\),` -`MOVB` -`OR`
 	// ppc64le:`MOVHZ ` -`MOVBZ`
@@ -78,7 +88,8 @@ func load_le16_idx(b []byte, idx int) uint16 {
 }
 
 func load_be64(b []byte) uint64 {
-	// amd64/v1,amd64/v2:`BSWAPQ` -`MOV[BWL] [^$]` -`OR`
+	// amd64/v1:`BSWAPQ` -`MOV[BWL] [^$]` -`OR`
+	// amd64/v2:`BSWAPQ` -`MOV[BWL] [^$]` -`OR`
 	// amd64/v3:`MOVBEQ`
 	// s390x:`MOVD \(.*\),`
 	// arm64:`REV` `MOVD \(R[0-9]+\),` -`MOV[BHW]` -`REVW` -`REV16W`
@@ -88,7 +99,8 @@ func load_be64(b []byte) uint64 {
 }
 
 func load_be64_idx(b []byte, idx int) uint64 {
-	// amd64/v1,amd64/v2:`BSWAPQ` -`MOV[BWL] [^$]` -`OR`
+	// amd64/v1:`BSWAPQ` -`MOV[BWL] [^$]` -`OR`
+	// amd64/v2:`BSWAPQ` -`MOV[BWL] [^$]` -`OR`
 	// amd64/v3: `MOVBEQ \([A-Z]+[0-9]*\)\([A-Z]+[0-9]*\*1\), [A-Z]+[0-9]*`
 	// s390x:`MOVD \(.*\)\(.*\*1\),`
 	// arm64:`REV` `MOVD \(R[0-9]+\)\(R[0-9]+\),` -`MOV[WHB]` -`REVW` -`REV16W`
@@ -98,7 +110,8 @@ func load_be64_idx(b []byte, idx int) uint64 {
 }
 
 func load_be32(b []byte) uint32 {
-	// amd64/v1,amd64/v2:`BSWAPL` -`MOV[BW]` -`OR`
+	// amd64/v1:`BSWAPL` -`MOV[BW]` -`OR`
+	// amd64/v2:`BSWAPL` -`MOV[BW]` -`OR`
 	// amd64/v3: `MOVBEL`
 	// s390x:`MOVWZ \(.*\),`
 	// arm64:`REVW` `MOVWU \(R[0-9]+\),` -`MOV[BH]` -`REV16W`
@@ -108,7 +121,8 @@ func load_be32(b []byte) uint32 {
 }
 
 func load_be32_idx(b []byte, idx int) uint32 {
-	// amd64/v1,amd64/v2:`BSWAPL` -`MOV[BW]` -`OR`
+	// amd64/v1:`BSWAPL` -`MOV[BW]` -`OR`
+	// amd64/v2:`BSWAPL` -`MOV[BW]` -`OR`
 	// amd64/v3: `MOVBEL \([A-Z]+[0-9]*\)\([A-Z]+[0-9]*\*1\), [A-Z]+[0-9]*`
 	// s390x:`MOVWZ \(.*\)\(.*\*1\),`
 	// arm64:`REVW` `MOVWU \(R[0-9]+\)\(R[0-9]+\),` -`MOV[HB]` -`REV16W`
@@ -184,6 +198,225 @@ func load_le_byte8_uint64_inv(s []byte) uint64 {
 	return uint64(s[7])<<56 | uint64(s[6])<<48 | uint64(s[5])<<40 | uint64(s[4])<<32 | uint64(s[3])<<24 | uint64(s[2])<<16 | uint64(s[1])<<8 | uint64(s[0])
 }
 
+type memCombineAligned struct {
+	x uint64
+	b [16]byte
+}
+
+func load_le_byte8_uint64_aligned(s *memCombineAligned) uint64 {
+	// riscv64:`MOV 8\(X[0-9]+\), X[0-9]+` -`MOVBU` -`OR`
+	return binary.LittleEndian.Uint64(s.b[:])
+}
+
+func load_le_byte8_uint64_aligned_offset1(s *memCombineAligned) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[1:])
+}
+
+func load_le_byte8_uint64_aligned_offset2(s *memCombineAligned) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[2:])
+}
+
+func load_le_byte8_uint64_aligned_offset3(s *memCombineAligned) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[3:])
+}
+
+func load_le_byte8_uint64_aligned_offset4(s *memCombineAligned) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[4:])
+}
+
+func load_le_byte8_uint64_aligned_offset5(s *memCombineAligned) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[5:])
+}
+
+func load_le_byte8_uint64_aligned_offset6(s *memCombineAligned) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[6:])
+}
+
+func load_le_byte8_uint64_aligned_offset7(s *memCombineAligned) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[7:])
+}
+
+func load_le_byte8_uint64_aligned_offset8(s *memCombineAligned) uint64 {
+	// riscv64:`MOV 16\(X[0-9]+\), X[0-9]+` -`MOVBU` -`OR`
+	return binary.LittleEndian.Uint64(s.b[8:])
+}
+
+func load_le_byte4_uint32_aligned(s *memCombineAligned) uint32 {
+	// riscv64:`MOVWU 8\(X[0-9]+\), X[0-9]+` -`MOVBU` -`OR`
+	return binary.LittleEndian.Uint32(s.b[:])
+}
+
+func load_le_byte4_uint32_aligned_offset2(s *memCombineAligned) uint32 {
+	// riscv64:`MOVBU` -`MOVWU`
+	return binary.LittleEndian.Uint32(s.b[2:])
+}
+
+func load_le_byte4_uint32_aligned_offset4(s *memCombineAligned) uint32 {
+	// riscv64:`MOVWU 12\(X[0-9]+\), X[0-9]+` -`MOVBU` -`OR`
+	return binary.LittleEndian.Uint32(s.b[4:])
+}
+
+func load_le_byte2_uint16_aligned(s *memCombineAligned) uint16 {
+	// riscv64:`MOVHU 8\(X[0-9]+\), X[0-9]+` -`MOVBU` -`OR`
+	return binary.LittleEndian.Uint16(s.b[:])
+}
+
+func load_le_byte2_uint16_aligned_offset1(s *memCombineAligned) uint16 {
+	// riscv64:`MOVBU` -`MOVHU`
+	return binary.LittleEndian.Uint16(s.b[1:])
+}
+
+type memCombineUnaligned08 struct {
+	x byte
+	_ [0]byte
+	b [8]byte
+}
+
+type memCombineUnaligned18 struct {
+	x byte
+	_ [1]byte
+	b [8]byte
+}
+
+type memCombineUnaligned28 struct {
+	x byte
+	_ [2]byte
+	b [8]byte
+}
+
+type memCombineUnaligned38 struct {
+	x byte
+	_ [3]byte
+	b [8]byte
+}
+
+type memCombineUnaligned48 struct {
+	x byte
+	_ [4]byte
+	b [8]byte
+}
+
+type memCombineUnaligned58 struct {
+	x byte
+	_ [5]byte
+	b [8]byte
+}
+
+type memCombineUnaligned68 struct {
+	x byte
+	_ [6]byte
+	b [8]byte
+}
+
+type memCombineUnaligned78 struct {
+	x byte
+	_ [7]byte
+	b [8]byte
+}
+
+type memCombineUnaligned88 struct {
+	x byte
+	_ [8]byte
+	b [8]byte
+}
+
+type memCombineUnaligned16 struct {
+	x byte
+	b [16]byte
+}
+
+func load_le_byte8_uint64_unaligned_offset0(s *memCombineUnaligned08) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[:])
+}
+
+func load_le_byte8_uint64_unaligned_offset1(s *memCombineUnaligned18) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[:])
+}
+
+func load_le_byte8_uint64_unaligned_offset2(s *memCombineUnaligned28) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[:])
+}
+
+func load_le_byte8_uint64_unaligned_offset3(s *memCombineUnaligned38) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[:])
+}
+
+func load_le_byte8_uint64_unaligned_offset4(s *memCombineUnaligned48) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[:])
+}
+
+func load_le_byte8_uint64_unaligned_offset5(s *memCombineUnaligned58) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[:])
+}
+
+func load_le_byte8_uint64_unaligned_offset6(s *memCombineUnaligned68) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[:])
+}
+
+func load_le_byte8_uint64_unaligned_offset7(s *memCombineUnaligned78) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[:])
+}
+
+func load_le_byte8_uint64_unaligned_offset8(s *memCombineUnaligned88) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[:])
+}
+
+func load_le_byte8_uint64_unaligned_slice_offset1(s *memCombineUnaligned16) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[1:])
+}
+
+func load_le_byte8_uint64_unaligned_slice_offset2(s *memCombineUnaligned16) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[2:])
+}
+
+func load_le_byte8_uint64_unaligned_slice_offset3(s *memCombineUnaligned16) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[3:])
+}
+
+func load_le_byte8_uint64_unaligned_slice_offset4(s *memCombineUnaligned16) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[4:])
+}
+
+func load_le_byte8_uint64_unaligned_slice_offset5(s *memCombineUnaligned16) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[5:])
+}
+
+func load_le_byte8_uint64_unaligned_slice_offset6(s *memCombineUnaligned16) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[6:])
+}
+
+func load_le_byte8_uint64_unaligned_slice_offset7(s *memCombineUnaligned16) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[7:])
+}
+
+func load_le_byte8_uint64_unaligned_slice_offset8(s *memCombineUnaligned16) uint64 {
+	// riscv64:`MOVBU` -`MOV `
+	return binary.LittleEndian.Uint64(s.b[8:])
+}
+
 func load_be_byte2_uint16(s []byte) uint16 {
 	// arm64:`MOVHU \(R[0-9]+\)` `REV16W` -`ORR` -`MOVB`
 	// amd64:`MOVWLZX \([A-Z]+\)` `ROLW` -`MOVB` -`OR`
@@ -209,7 +442,8 @@ func load_be_byte4_uint32(s []byte) uint32 {
 
 func load_be_byte4_uint32_inv(s []byte) uint32 {
 	// arm64:`MOVWU \(R[0-9]+\)` `REVW` -`ORR` -`REV16W` -`MOV[BH]`
-	// amd64/v1,amd64/v2:`MOVL \([A-Z]+\)` `BSWAPL` -`MOV[BW]` -`OR`
+	// amd64/v1:`MOVL \([A-Z]+\)` `BSWAPL` -`MOV[BW]` -`OR`
+	// amd64/v2:`MOVL \([A-Z]+\)` `BSWAPL` -`MOV[BW]` -`OR`
 	// amd64/v3: `MOVBEL`
 	// ppc64le:`MOVWBR` -`MOV[HB]Z`
 	// ppc64:`MOVWZ` -`MOV[HB]Z`
@@ -225,7 +459,8 @@ func load_be_byte8_uint64(s []byte) uint64 {
 
 func load_be_byte8_uint64_inv(s []byte) uint64 {
 	// arm64:`MOVD \(R[0-9]+\)` `REV` -`ORR` -`REVW` -`REV16W` -`MOV[BHW]`
-	// amd64/v1,amd64/v2:`MOVQ \([A-Z]+\), [A-Z]+` `BSWAPQ` -`MOV[BWL] [^$]` -`OR`
+	// amd64/v1:`MOVQ \([A-Z]+\), [A-Z]+` `BSWAPQ` -`MOV[BWL] [^$]` -`OR`
+	// amd64/v2:`MOVQ \([A-Z]+\), [A-Z]+` `BSWAPQ` -`MOV[BWL] [^$]` -`OR`
 	// amd64/v3: `MOVBEQ`
 	// ppc64le:`MOVDBR \(R[0-9]+\)` -`MOV[BHW]Z`
 	// ppc64:`MOVD` -`MOV[BHW]Z`
@@ -342,6 +577,52 @@ func load_be_byte4_uint32_idx4(s []byte, idx int) uint32 {
 func load_be_byte8_uint64_idx8(s []byte, idx int) uint64 {
 	// arm64:`MOVD \(R[0-9]+\)\(R[0-9]+<<3\)` `REV` -`ORR` -`MOV[BHW]` -`REVW` -`REV16W`
 	return uint64(s[idx<<3])<<56 | uint64(s[(idx<<3)+1])<<48 | uint64(s[(idx<<3)+2])<<40 | uint64(s[(idx<<3)+3])<<32 | uint64(s[(idx<<3)+4])<<24 | uint64(s[(idx<<3)+5])<<16 | uint64(s[(idx<<3)+6])<<8 | uint64(s[(idx<<3)+7])
+}
+
+// Check combining of different int types
+
+func load_le_2uint16_uint32(s []uint16) uint32 {
+	// arm64:`MOVWU \(R[0-9]+\)` -`ORR` -`MOVHU`
+	// 386:`MOVL \([A-Z]+\)` -`MOVWLZX` -`ORL`
+	// amd64:`MOVL \([A-Z]+\)` -`MOVWLZX` -`ORL`
+	// ppc64le:`MOVWZ \(R[0-9]+\)` -`MOVHZ`
+	return uint32(s[0]) | uint32(s[1])<<16
+}
+
+func load_le_2uint16_uint32_idx(s []uint16, idx int) uint32 {
+	// arm64:`MOVWU \(R[0-9]+\)` -`ORR` -`MOVHU`
+	// 386:`MOVL \([A-Z]+\)` -`MOVWLZX` -`ORL`
+	// amd64:`MOVL \([A-Z]+\)` -`MOVWLZX` -`ORL`
+	// ppc64le:`MOVWZ \(R[0-9]+\)` -`MOVHZ`
+	return uint32(s[idx]) | uint32(s[idx+1])<<16
+}
+
+func load_le_4uint16_uint64(s []uint16) uint64 {
+	// arm64:`MOVD \(R[0-9]+\)` -`ORR` -`MOVHU`
+	// amd64:`MOVQ \([A-Z]+\)` -`ORQ` -`MOVWLZX`
+	// ppc64le:`MOVD \(R[0-9]+\)` -`MOVHZ`
+	return uint64(s[0]) | uint64(s[1])<<16 | uint64(s[2])<<32 | uint64(s[3])<<48
+}
+
+func load_le_4uint16_uint64_idx(s []uint16, idx int) uint64 {
+	// arm64:`MOVD \(R[0-9]+\)` -`ORR` -`MOVHU`
+	// amd64:`MOVQ \([A-Z]+\)` -`ORQ` -`MOVWLZX`
+	// ppc64le:`MOVD \(R[0-9]+\)` -`MOVHZ`
+	return uint64(s[idx]) | uint64(s[idx+1])<<16 | uint64(s[idx+2])<<32 | uint64(s[idx+3])<<48
+}
+
+func load_le_2uint32_uint64(s []uint32) uint64 {
+	// arm64:`MOVD \(R[0-9]+\)` -`ORR` -`LDPW` -`MOVWU`
+	// amd64:`MOVQ \([A-Z]+\)` -`ORQ` -`MOVL`
+	// ppc64le:`MOVD \(R[0-9]+\)` -`MOVWZ`
+	return uint64(s[0]) | uint64(s[1])<<32
+}
+
+func load_le_2uint32_uint64_idx(s []uint32, idx int) uint64 {
+	// arm64:`MOVD \(R[0-9]+\)` -`ORR` -`LDPW` -`MOVWU`
+	// amd64:`MOVQ \([A-Z]+\)` -`ORQ` -`MOVL`
+	// ppc64le:`MOVD \(R[0-9]+\)` -`MOVWZ`
+	return uint64(s[idx]) | uint64(s[idx+1])<<32
 }
 
 // Some tougher cases for the memcombine pass.
@@ -466,6 +747,126 @@ func store_le64_load(b []byte, x *[8]byte) {
 	binary.LittleEndian.PutUint64(b, binary.LittleEndian.Uint64(x[:]))
 }
 
+func store_le_byte8_uint64_aligned(s *memCombineAligned, x uint64) {
+	// riscv64:`MOV X[0-9]+, 8\(X[0-9]+\)` -`MOVB`
+	binary.LittleEndian.PutUint64(s.b[:], x)
+}
+
+func store_le_byte8_uint64_aligned_offset1(s *memCombineAligned, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[1:], x)
+}
+
+func store_le_byte8_uint64_aligned_offset2(s *memCombineAligned, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[2:], x)
+}
+
+func store_le_byte8_uint64_aligned_offset3(s *memCombineAligned, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[3:], x)
+}
+
+func store_le_byte8_uint64_aligned_offset4(s *memCombineAligned, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[4:], x)
+}
+
+func store_le_byte8_uint64_aligned_offset5(s *memCombineAligned, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[5:], x)
+}
+
+func store_le_byte8_uint64_aligned_offset6(s *memCombineAligned, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[6:], x)
+}
+
+func store_le_byte8_uint64_aligned_offset7(s *memCombineAligned, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[7:], x)
+}
+
+func store_le_byte8_uint64_aligned_offset8(s *memCombineAligned, x uint64) {
+	// riscv64:`MOV X[0-9]+, 16\(X[0-9]+\)` -`MOVB`
+	binary.LittleEndian.PutUint64(s.b[8:], x)
+}
+
+func store_le_byte4_uint32_aligned(s *memCombineAligned, x uint32) {
+	// riscv64:`MOVW X[0-9]+, 8\(X[0-9]+\)` -`MOVB`
+	binary.LittleEndian.PutUint32(s.b[:], x)
+}
+
+func store_le_byte4_uint32_aligned_offset2(s *memCombineAligned, x uint32) {
+	// riscv64:`MOVB` -`MOVW`
+	binary.LittleEndian.PutUint32(s.b[2:], x)
+}
+
+func store_le_byte4_uint32_aligned_offset4(s *memCombineAligned, x uint32) {
+	// riscv64:`MOVW X[0-9]+, 12\(X[0-9]+\)` -`MOVB`
+	binary.LittleEndian.PutUint32(s.b[4:], x)
+}
+
+func store_le_byte2_uint16_aligned(s *memCombineAligned, x uint16) {
+	// riscv64:`MOVH X[0-9]+, 8\(X[0-9]+\)` -`MOVB`
+	binary.LittleEndian.PutUint16(s.b[:], x)
+}
+
+func store_le_byte2_uint16_aligned_offset1(s *memCombineAligned, x uint16) {
+	// riscv64:`MOVB` -`MOVH`
+	binary.LittleEndian.PutUint16(s.b[1:], x)
+}
+
+func store_le_byte8_uint64_unaligned(s *memCombineUnaligned08, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[:], x)
+}
+
+func store_le_byte8_uint64_unaligned_offset7(s *memCombineUnaligned78, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[:], x)
+}
+
+func store_le_byte8_uint64_unaligned_slice_offset1(s *memCombineUnaligned16, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[1:], x)
+}
+
+func store_le_byte8_uint64_unaligned_slice_offset2(s *memCombineUnaligned16, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[2:], x)
+}
+
+func store_le_byte8_uint64_unaligned_slice_offset3(s *memCombineUnaligned16, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[3:], x)
+}
+
+func store_le_byte8_uint64_unaligned_slice_offset4(s *memCombineUnaligned16, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[4:], x)
+}
+
+func store_le_byte8_uint64_unaligned_slice_offset5(s *memCombineUnaligned16, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[5:], x)
+}
+
+func store_le_byte8_uint64_unaligned_slice_offset6(s *memCombineUnaligned16, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[6:], x)
+}
+
+func store_le_byte8_uint64_unaligned_slice_offset7(s *memCombineUnaligned16, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[7:], x)
+}
+
+func store_le_byte8_uint64_unaligned_slice_offset8(s *memCombineUnaligned16, x uint64) {
+	// riscv64:`MOVB` -`MOV `
+	binary.LittleEndian.PutUint64(s.b[8:], x)
+}
+
 func store_le32(b []byte, x uint32) {
 	// amd64:`MOVL `
 	// arm64:`MOVW` -`MOV[BH]`
@@ -515,7 +916,8 @@ func store_le16_idx_const(b []byte, idx int) {
 }
 
 func store_be64(b []byte, x uint64) {
-	// amd64/v1,amd64/v2:`BSWAPQ` -`SHR.`
+	// amd64/v1:`BSWAPQ` -`SHR.`
+	// amd64/v2:`BSWAPQ` -`SHR.`
 	// amd64/v3: `MOVBEQ`
 	// arm64:`MOVD` `REV` -`MOV[WBH]` -`REVW` -`REV16W`
 	// ppc64le:`MOVDBR`
@@ -525,7 +927,8 @@ func store_be64(b []byte, x uint64) {
 }
 
 func store_be64_idx(b []byte, x uint64, idx int) {
-	// amd64/v1,amd64/v2:`BSWAPQ` -`SHR.`
+	// amd64/v1:`BSWAPQ` -`SHR.`
+	// amd64/v2:`BSWAPQ` -`SHR.`
 	// amd64/v3:`MOVBEQ [A-Z]+[0-9]*, \([A-Z]+[0-9]*\)\([A-Z]+[0-9]*\*1\)`
 	// arm64:`REV` `MOVD R[0-9]+, \(R[0-9]+\)\(R[0-9]+\)` -`MOV[BHW]` -`REV16W` -`REVW`
 	// ppc64le:`MOVDBR`
@@ -535,7 +938,8 @@ func store_be64_idx(b []byte, x uint64, idx int) {
 }
 
 func store_be32(b []byte, x uint32) {
-	// amd64/v1,amd64/v2:`BSWAPL` -`SHR.`
+	// amd64/v1:`BSWAPL` -`SHR.`
+	// amd64/v2:`BSWAPL` -`SHR.`
 	// amd64/v3:`MOVBEL`
 	// arm64:`MOVW` `REVW` -`MOV[BH]` -`REV16W`
 	// ppc64le:`MOVWBR`
@@ -557,7 +961,8 @@ func store_be32_load(b, x *[8]byte) {
 }
 
 func store_be32_idx(b []byte, x uint32, idx int) {
-	// amd64/v1,amd64/v2:`BSWAPL` -`SHR.`
+	// amd64/v1:`BSWAPL` -`SHR.`
+	// amd64/v2:`BSWAPL` -`SHR.`
 	// amd64/v3:`MOVBEL [A-Z]+[0-9]*, \([A-Z]+[0-9]*\)\([A-Z]+[0-9]*\*1\)`
 	// arm64:`REVW` `MOVW R[0-9]+, \(R[0-9]+\)\(R[0-9]+\)` -`MOV[BH]` -`REV16W`
 	// ppc64le:`MOVWBR`
@@ -567,7 +972,8 @@ func store_be32_idx(b []byte, x uint32, idx int) {
 }
 
 func store_be16(b []byte, x uint16) {
-	// amd64/v1,amd64/v2:`ROLW \$8` -`SHR.`
+	// amd64/v1:`ROLW \$8` -`SHR.`
+	// amd64/v2:`ROLW \$8` -`SHR.`
 	// amd64/v3:`MOVBEW` -`ROLW`
 	// arm64:`MOVH` `REV16W` -`MOVB`
 	// ppc64le:`MOVHBR`
@@ -577,7 +983,8 @@ func store_be16(b []byte, x uint16) {
 }
 
 func store_be16_idx(b []byte, x uint16, idx int) {
-	// amd64/v1,amd64/v2:`ROLW \$8` -`SHR.`
+	// amd64/v1:`ROLW \$8` -`SHR.`
+	// amd64/v2:`ROLW \$8` -`SHR.`
 	// amd64/v3:`MOVBEW [A-Z]+[0-9]*, \([A-Z]+[0-9]*\)\([A-Z]+[0-9]*\*1\)`
 	// arm64:`MOVH R[0-9]+, \(R[0-9]+\)\(R[0-9]+\)` `REV16W` -`MOVB`
 	// ppc64le:`MOVHBR`
@@ -627,7 +1034,8 @@ func store_le_byte_8(b []byte, val uint64) {
 func store_be_byte_2(b []byte, val uint16) {
 	_ = b[2]
 	// arm64:`REV16W` `MOVH R[0-9]+, 1\(R[0-9]+\)` -`MOVB`
-	// amd64/v1,amd64/v2:`MOVW [A-Z]+, 1\([A-Z]+\)` -`MOVB`
+	// amd64/v1:`MOVW [A-Z]+, 1\([A-Z]+\)` -`MOVB`
+	// amd64/v2:`MOVW [A-Z]+, 1\([A-Z]+\)` -`MOVB`
 	// amd64/v3: `MOVBEW`
 	// ppc64le:`MOVHBR`
 	// ppc64:`MOVH `
@@ -637,7 +1045,8 @@ func store_be_byte_2(b []byte, val uint16) {
 func store_be_byte_4(b []byte, val uint32) {
 	_ = b[4]
 	// arm64:`REVW` `MOVW R[0-9]+, 1\(R[0-9]+\)` -`MOVB` -`MOVH` -`REV16W`
-	// amd64/v1,amd64/v2:`MOVL [A-Z]+, 1\([A-Z]+\)` -`MOVB` -`MOVW`
+	// amd64/v1:`MOVL [A-Z]+, 1\([A-Z]+\)` -`MOVB` -`MOVW`
+	// amd64/v2:`MOVL [A-Z]+, 1\([A-Z]+\)` -`MOVB` -`MOVW`
 	// amd64/v3:`MOVBEL [A-Z]+, 1\([A-Z]+\)`
 	// ppc64le:`MOVWBR`
 	// ppc64:`MOVW `
@@ -647,7 +1056,8 @@ func store_be_byte_4(b []byte, val uint32) {
 func store_be_byte_8(b []byte, val uint64) {
 	_ = b[8]
 	// arm64:`REV` `MOVD R[0-9]+, 1\(R[0-9]+\)` -`MOVB` -`MOVH` -`MOVW` -`REV16W` -`REVW`
-	// amd64/v1,amd64/v2:`MOVQ [A-Z]+, 1\([A-Z]+\)` -`MOVB` -`MOVW` -`MOVL`
+	// amd64/v1:`MOVQ [A-Z]+, 1\([A-Z]+\)` -`MOVB` -`MOVW` -`MOVL`
+	// amd64/v2:`MOVQ [A-Z]+, 1\([A-Z]+\)` -`MOVB` -`MOVW` -`MOVL`
 	// amd64/v3:`MOVBEQ [A-Z]+, 1\([A-Z]+\)` -`MOVBEL`
 	// ppc64le:`MOVDBR`
 	// ppc64:`MOVD`
@@ -751,7 +1161,7 @@ func zero_byte_2(b1, b2 []byte) {
 func zero_byte_4(b1, b2 []byte) {
 	_, _ = b1[3], b2[3]
 	// arm64:"MOVW ZR" -"MOVB" -"MOVH"
-	// amd64:`MOVL [$]0, \([A-Z]+\)`
+	// amd64:`MOVL X15, \([A-Z]+\)`
 	// 386:`MOVL [$]0, \([A-Z]+\)`
 	// ppc64x:`MOVW `
 	b1[0], b1[1], b1[2], b1[3] = 0, 0, 0, 0
@@ -799,12 +1209,12 @@ func zero_byte_2_idx2(b []byte, idx int) {
 func zero_uint16_2(h1, h2 []uint16) {
 	_, _ = h1[1], h2[1]
 	// arm64:"MOVW ZR" -"MOVB" -"MOVH"
-	// amd64:`MOVL [$]0, \([A-Z]+\)`
+	// amd64:`MOVL X15, \([A-Z]+\)`
 	// 386:`MOVL [$]0, \([A-Z]+\)`
 	// ppc64x:`MOVW `
 	h1[0], h1[1] = 0, 0
 	// arm64:"MOVW ZR" -"MOVB" -"MOVH"
-	// amd64:`MOVL [$]0, \([A-Z]+\)`
+	// amd64:`MOVL X15, \([A-Z]+\)`
 	// 386:`MOVL [$]0, \([A-Z]+\)`
 	// ppc64x:`MOVW`
 	h2[1], h2[0] = 0, 0
@@ -813,7 +1223,7 @@ func zero_uint16_2(h1, h2 []uint16) {
 func zero_uint16_4(h1, h2 []uint16) {
 	_, _ = h1[3], h2[3]
 	// arm64:"MOVD ZR" -"MOVB" -"MOVH" -"MOVW"
-	// amd64:`MOVQ [$]0, \([A-Z]+\)`
+	// amd64:`MOVQ X15, \([A-Z]+\)`
 	// ppc64x:`MOVD `
 	h1[0], h1[1], h1[2], h1[3] = 0, 0, 0, 0
 	// arm64:"MOVD ZR" -"MOVB" -"MOVH" -"MOVW"
@@ -830,11 +1240,11 @@ func zero_uint16_8(h []uint16) {
 func zero_uint32_2(w1, w2 []uint32) {
 	_, _ = w1[1], w2[1]
 	// arm64:"MOVD ZR" -"MOVB" -"MOVH" -"MOVW"
-	// amd64:`MOVQ [$]0, \([A-Z]+\)`
+	// amd64:`MOVQ X15, \([A-Z]+\)`
 	// ppc64x:`MOVD `
 	w1[0], w1[1] = 0, 0
 	// arm64:"MOVD ZR" -"MOVB" -"MOVH" -"MOVW"
-	// amd64:`MOVQ [$]0, \([A-Z]+\)`
+	// amd64:`MOVQ X15, \([A-Z]+\)`
 	// ppc64x:`MOVD `
 	w2[1], w2[0] = 0, 0
 }
@@ -884,6 +1294,24 @@ func wideStore(p *[8]uint64) {
 	// amd64:-"MOVUPS" -"MOVQ"
 	// arm64:-"STP" -"MOVD"
 	p[1] = 0
+}
+
+func wideStoreWrapOffset(p unsafe.Pointer) {
+	hi := (*uint64)(unsafe.Add(p, 1<<31-8))
+	low := (*uint64)(unsafe.Add(p, -1<<31))
+	// amd64:"MOVQ" -"MOVUPS"
+	*hi = 0
+	// amd64:"MOVQ" -"MOVUPS"
+	*low = 0
+}
+
+func wideStoreWrapOffsetRev(p unsafe.Pointer) {
+	low := (*uint64)(unsafe.Add(p, -1<<31))
+	hi := (*uint64)(unsafe.Add(p, 1<<31-8))
+	// amd64:"MOVQ" -"MOVUPS"
+	*low = 0
+	// amd64:"MOVQ" -"MOVUPS"
+	*hi = 0
 }
 
 func wideStore2(p *[8]uint64, x, y uint64) {
@@ -1103,4 +1531,29 @@ func dwstoreOrder(p *struct {
 	p.c = true
 	p.e = true
 	p.b = b
+}
+
+// --------------------------------------------------- //
+//    arm64 spill/reload pair coalescing               //
+// --------------------------------------------------- //
+
+// Spills and reloads do not exist when the SSA pair pass runs: regalloc
+// inserts them later, so they never get a chance to be fused by that pass.
+// A late Prog-level pass in cmd/compile/internal/arm64 catches adjacent
+// spill/reload pairs that target the same base register at consecutive
+// 8-byte offsets. These tests pin down that behavior.
+
+//go:noinline
+func dwpairClobber() {}
+
+// Two distinct values that need to survive a call: regalloc spills both,
+// and the late pass coalesces the adjacent reloads into a single LDP. The
+// pattern requires a spill-slot (SP) base so that a frame-pointer epilogue
+// LDP, which uses (RSP), cannot satisfy it.
+func dwpairSpillReloadDistinct(p, q *int) (int, int) {
+	a := *p
+	b := *q
+	dwpairClobber()
+	// arm64:`LDP\s.+\(SP\), \(R[0-9]+, R[0-9]+\)`
+	return a, b
 }

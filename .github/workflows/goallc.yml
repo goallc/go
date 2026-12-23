@@ -17,7 +17,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 34017525c782eb0fff85cfa2c0556461fce37462
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
@@ -69,16 +69,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           out="$RUNNER_TEMP/out"
-          go list -export -f '{{if .Export}}packagefile {{.ImportPath}}={{.Export}}{{end}}' std > "$RUNNER_TEMP/importcfg"
-          for f in test/codegen/{llvm_*,statepoint,closure,smallintiface,spectre,issue52635,interface}.go; do
-            a="$out/$(basename "$f" .go)"
-            flags=$(head -1 "$f" | sed -n 's/.*-gcflags=//p')
-            if go tool compile -p=codegen -importcfg="$RUNNER_TEMP/importcfg" -enablellvm -llvm-keep-ir -c=16 -o "$a" $flags "$f"; then
-              go tool objdump "$a" > "$a.asm"
-              rm -f "$a" "$a.raw.ll"
-            fi
-          done
+          TESTGO_EXPORT_ARCHIVE=1 go list -export -f '{{if .Export}}packagefile {{.ImportPath}}={{.Export}}{{end}}' std > "$RUNNER_TEMP/importcfg"
+          export GOALLC_FILECHECK="$GITHUB_WORKSPACE/.goallc/llvm/bin/FileCheck"
+          go test cmd/internal/testdir -count=1 -short -timeout=18m -run '^Test$/^codegen$/(llvm_.*|statepoint|closure|smallintiface|issue52635|spectre|interface)\.go$' > "$out/report" 2>&1 || { grep -- '--- FAIL:' "$out/report"; exit 1; }
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: codegen
           path: ${{ runner.temp }}/out
