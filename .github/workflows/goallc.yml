@@ -17,7 +17,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: ${{ github.sha }}
+          ref: 34017525c782eb0fff85cfa2c0556461fce37462
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
@@ -65,8 +65,14 @@ jobs:
           ./bin/go tool compile -V=full
           .goallc/llvm/bin/FileCheck --version
 
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          sparse-checkout: test/codegen
+          path: fixtures
       - name: Capture Go 1.28 codegen IR
         run: |
+          cp fixtures/test/codegen/*.go test/codegen/
           mkdir -p "$RUNNER_TEMP/out"
           out="$RUNNER_TEMP/out"
           TESTGO_EXPORT_ARCHIVE=1 go list -export -f '{{if .Export}}packagefile {{.ImportPath}}={{.Export}}{{end}}' std > "$RUNNER_TEMP/importcfg"
