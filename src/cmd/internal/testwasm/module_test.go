@@ -120,8 +120,7 @@ func buildHello(t *testing.T, goos, gowasm string) linkResult {
 		return linkResult{err: linkDir.err}
 	}
 	out := filepath.Join(linkDir.dir, fmt.Sprintf("hello_%s_%s.wasm", goos, gowasm))
-	// The structured Wasm backend and its linker are native Go targets.
-	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-gcflags=all=-enablellvm=false", "-o", out, ".")
+	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-o", out, ".")
 	cmd.Dir = linkDir.dir
 	cmd.Env = append(cmd.Environ(), "GOOS="+goos, "GOARCH=wasm", "GOWASM="+gowasm)
 	if b, err := cmd.CombinedOutput(); err != nil {

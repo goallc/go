@@ -185,7 +185,7 @@ func ParseFlags() {
 	Flag.Shared = &Ctxt.Flag_shared
 	Flag.WB = true
 	// Toolchain1 uses the native backend to build toolchain2; later stages use LLVM.
-	Flag.EnableLLVM = !CompilerBootstrap
+	Flag.EnableLLVM = !CompilerBootstrap && LLVMTargetTriple(buildcfg.GOOS, buildcfg.GOARCH) != ""
 	Flag.LLVMOptPasses = "auto"
 
 	Debug.ConcurrentOk = true

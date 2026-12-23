@@ -5959,19 +5959,11 @@ func InitModule(pkg *types.Pkg) {
 // target machine. Keep this in the IR so all code-generation consumers share
 // the same explicit target contract.
 func goObjTargetTriple() string {
-	switch buildcfg.GOOS + "/" + buildcfg.GOARCH {
-	case "darwin/arm64":
-		return "aarch64-apple-darwin-goobj"
-	case "linux/arm64":
-		return "aarch64-unknown-linux-goobj"
-	case "linux/amd64":
-		return "x86_64-unknown-linux-goobj"
-	case "windows/amd64":
-		return "x86_64-pc-windows-goobj"
-	default:
+	target := base.LLVMTargetTriple(buildcfg.GOOS, buildcfg.GOARCH)
+	if target == "" {
 		base.Fatalf("LLVM GoObj target is not configured for %s/%s", buildcfg.GOOS, buildcfg.GOARCH)
-		return ""
 	}
+	return target
 }
 
 // addGoObjConfigMetadata separates link-wide compatibility from the output

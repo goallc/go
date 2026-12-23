@@ -4,7 +4,6 @@
 
 //go:build !compiler_bootstrap
 
-// Package llvmpgo configures IR profiling for the compiler's LLVM pipeline.
 package llvmpgo
 
 /*

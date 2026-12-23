@@ -133,14 +133,15 @@ func main() {
 	}
 	const closureName = "example.com/closurelink/shared.Apply.func1"
 	closureHash := func(pkg string) string {
-		cmd := testenv.Command(t, goTool, "list", "-export", "-f={{.Export}}", pkg)
+		// Go 1.28 can cache export data independently of the object archive.
+		archive := filepath.Join(dir, filepath.Base(pkg)+".a")
+		cmd := testenv.Command(t, goTool, "build", "-o", archive, pkg)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "GOENV=off", "GOFLAGS=", "GOWORK=off", "GOTOOLCHAIN=local", "GOCACHE="+filepath.Join(dir, "cache"))
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("listing LLVM archive for %s: %v\n%s", pkg, err, out)
+			t.Fatalf("building LLVM archive for %s: %v\n%s", pkg, err, out)
 		}
-		archive := strings.TrimSpace(string(out))
 		out, err = runLLVMCodegenTool(goTool, "tool", "objview", "-format=json", archive)
 		if err != nil {
 			t.Fatalf("inspecting LLVM archive for %s: %v\n%s", pkg, err, out)
