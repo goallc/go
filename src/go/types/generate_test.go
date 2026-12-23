@@ -142,7 +142,7 @@ var filemap = map[string]action{
 		renameSelectorExprs(f, "syntax.StringLit->token.STRING", "syntax.Name->ast.Ident", "n.Value->n.Name")
 		renameIdents(f, "syntax->ast")
 		renameSelectors(f, "ArgList->Args")
-		fixFSet(f)
+		fixFSet(f, "t")
 	},
 	"errors_test.go": func(f *ast.File) { renameIdents(f, "nopos->noposn") },
 	"errsupport.go":  nil,
@@ -186,7 +186,7 @@ var filemap = map[string]action{
 	"lookup.go": fixTokenPos,
 	"lookup_test.go": func(f *ast.File) {
 		renameImportPath(f, `"cmd/compile/internal/types2"->"go/types"`)
-		fixFSet(f)
+		fixFSet(f, "b")
 	},
 	"main_test.go": nil,
 	"map.go":       nil,
@@ -198,7 +198,7 @@ var filemap = map[string]action{
 	"mono_test.go": func(f *ast.File) {
 		renameImportPath(f, `"cmd/compile/internal/types2"->"go/types"`)
 		renameIdents(f, "types2->types")
-		fixFSet(f)
+		fixFSet(f, "")
 	},
 	"named.go":       func(f *ast.File) { fixTokenPos(f); renameSelectors(f, "Trace->_Trace") },
 	"object.go":      func(f *ast.File) { fixTokenPos(f); renameIdents(f, "NewTypeNameLazy->_NewTypeNameLazy") },
@@ -239,7 +239,7 @@ var filemap = map[string]action{
 		renameImportPath(f, `"cmd/compile/internal/syntax"->"go/ast"`, `"cmd/compile/internal/types2"->"go/types"`)
 		renameSelectorExprs(f, "syntax.Expr->ast.Expr")
 		renameIdents(f, "types2->types")
-		fixFSet(f)
+		fixFSet(f, "")
 	},
 	"slice.go":           nil,
 	"subst.go":           func(f *ast.File) { fixTokenPos(f); renameSelectors(f, "Trace->_Trace") },
@@ -584,7 +584,8 @@ func fixSprintf(f *ast.File) {
 // fixFSet inserts the testFSet argument into calls to defaultImporter, pkgFiles,
 // mustParse (at index 0), and Check, NewChecker (at index 1), and wraps x.Pos()
 // arguments in Errorf calls with testFSet.Position(x.Pos()).
-func fixFSet(f *ast.File) {
+// pkgFiles also needs the enclosing test or benchmark handle.
+func fixFSet(f *ast.File, tb string) {
 	newFSet := func(pos token.Pos) *ast.Ident { return newIdent(pos, "testFSet") }
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch n := n.(type) {
@@ -593,6 +594,9 @@ func fixFSet(f *ast.File) {
 			case isIdent(n.Fun, "defaultImporter"), isIdent(n.Fun, "pkgFiles"), isIdent(n.Fun, "mustParse"):
 				pos := n.Lparen
 				n.Args = insert(n.Args, 0, newFSet(pos))
+				if isIdent(n.Fun, "pkgFiles") {
+					n.Args = insert(n.Args, 0, newIdent(pos, tb))
+				}
 				return false
 			case isIdent(n.Fun, "NewChecker"):
 				pos := n.Args[0].Pos()
