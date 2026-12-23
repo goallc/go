@@ -355,8 +355,10 @@ func TestStdKen(t *testing.T) {
 
 // Package paths of excluded packages.
 var excluded = map[string]bool{
-	"builtin":                       true,
-	"cmd/compile/internal/ssa/_gen": true,
+	// As in go/types, the source importer cannot load the cgo LLVM bindings.
+	"cmd/vendor/github.com/goallc/go-llvm":          true,
+	"builtin":                                       true,
+	"cmd/compile/internal/ssa/_gen":                 true,
 	"crypto/internal/cryptotest/wycheproof/_schema": true,
 	"crypto/internal/cryptotest/x509limbo/_schema":  true,
 	"runtime/_mkmalloc":                             true,
@@ -461,6 +463,8 @@ func typecheckFiles(path string, filenames []string, importer Importer) (*Packag
 func pkgFilenames(dir string, includeTest bool) ([]string, error) {
 	ctxt := build.Default
 	ctxt.CgoEnabled = false
+	// Select the compiler implementation that does not require cgo.
+	ctxt.BuildTags = append(slices.Clone(ctxt.BuildTags), "compiler_bootstrap")
 	pkg, err := ctxt.ImportDir(dir, 0)
 	if err != nil {
 		if _, nogo := err.(*build.NoGoError); nogo {
