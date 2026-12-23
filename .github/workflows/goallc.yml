@@ -8,7 +8,7 @@ defaults:
     shell: bash
 jobs:
   control:
-    runs-on: ubuntu-22.04-arm
+    runs-on: ubuntu-22.04
     env:
       GOROOT: ${{ github.workspace }}
       GOENV: 'off'
@@ -25,9 +25,9 @@ jobs:
       - name: Download CI SDK
         uses: actions/download-artifact@v5
         with:
-          run-id: 51422713322
+          run-id: 51419377340
           github-token: ${{ github.token }}
-          name: goallc-sdk-linux-arm64
+          name: goallc-sdk-linux-amd64
           path: ${{ runner.temp }}/sdk
 
       - name: Restore CI SDK
@@ -65,12 +65,27 @@ jobs:
           ./bin/go tool compile -V=full
           .goallc/llvm/bin/FileCheck --version
 
-      - name: Follow weak init relocation through the linker
+      - name: Inspect reproducibility and shared code
         run: |
-          sed -i '/if naux != 0 .*IsPkgInit/i\        if d.ldr.SymName(symIdx) == "time.init" { println("TIME init",symIdx,naux,d.ldr.IsPkgInit(symIdx),d.ldr.IsExternal(symIdx)) }' src/cmd/link/internal/ld/deadcode.go
-          sed -i '/su.SetRelocSym(i, d.mapinitnoop)/a\                println("MAP rewrite",d.ldr.SymName(idx),i,rsn)' src/cmd/link/internal/ld/deadcode.go
-          sed -i '984i\            if !ldr.AttrReachable(rs) { println("UNREACHABLE",ldr.SymName(s),s,ldr.IsPkgInit(s),r.Weak(),ldr.SymName(rs)) }' src/cmd/link/internal/arm64/asm.go
-          go install cmd/link
-          cd src/internal/coverage/cfile
-          go build -work -gcflags=time=-llvm-keep-ir -covermode=atomic -coverpkg=all testdata/harness.go || true
-          grep -hE '^define .*@time.init\(' /tmp/go-build*/export/*.ll | head -6
+          export GOFLAGS=-tags=llvm23,staticllvm,goallcplugin
+          export CGO_LDFLAGS_ALLOW='.*'
+          root="$GOROOT"
+          cd "$RUNNER_TEMP"
+          echo 'package main; func main(){}' > main.go
+          for i in 1 2; do
+            ln -s "$root" "$PWD/goroot$i"
+            GOROOT="$PWD/goroot$i" GOCACHE="$PWD/cache$i" GODEBUG=gocachehash=1 go build -o bin$i -trimpath main.go 2>"hash$i"
+            go tool buildid bin$i
+            grep '^HASH\[link' "hash$i" >"link$i" || true
+          done
+          diff -u link1 link2 | head -70 || true
+          cd "$root/src"
+          for i in 16 17; do
+            GOMAXPROCS=$i go build -a -o "$RUNNER_TEMP/gofmt$i" cmd/gofmt
+            go tool buildid "$RUNNER_TEMP/gofmt$i"
+            GOMAXPROCS=$i go list -deps -export -f '{{.ImportPath}} {{.BuildID}}' cmd/gofmt >"$RUNNER_TEMP/list$i"
+          done
+          cd "$RUNNER_TEMP"
+          diff list16 list17 | head -60 || true
+          cmp -l gofmt16 gofmt17 | head -20 || true
+          readelf -SW gofmt16 | head -40
