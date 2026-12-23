@@ -1012,6 +1012,11 @@ func setGoObjFunctionInfo(fn llvm.Value, s *obj.LSym) {
 // the frontend description before the GoObj writer serializes it.
 func setGoObjFunctionArgInfo(fn llvm.Value, s *obj.LSym, abiInfo *abi.ABIParamResultInfo) {
 	info := s.Func()
+	if info != nil && info.WrapInfo != nil {
+		target := llvmGoDataRef(info.WrapInfo)
+		preserveGoObjMetadataValues(target)
+		fn.SetGlobalMetadata(GlobalCtxt.MDKindID("goobj.func.wrapinfo"), GlobalCtxt.MDNode([]llvm.Metadata{target.ConstantAsMetadata()}))
+	}
 	if info == nil || info.ArgInfo == nil {
 		return
 	}

@@ -506,6 +506,9 @@ func buildssa(compiler ssa.Compiler, fn *ir.Func, worker int, isPgoHot bool) (*s
 	}
 
 	s.f.OwnAux = ssa.OwnAuxCall(fn.LSym, params)
+	if base.Flag.EnableLLVM {
+		wrappedFuncInfo(fn)
+	}
 	if base.Flag.EnableLLVM && (fn.Type().NumRecvs() != 0 || fn.Type().NumParams() != 0) {
 		// The native backend emits this from genssa, which the LLVM backend
 		// deliberately skips. Build the same frontend-owned description before
@@ -7097,16 +7100,16 @@ func EmitArgInfo(f *ir.Func, abiInfo *abi.ABIParamResultInfo) *obj.LSym {
 }
 
 // for wrapper, emit info of wrapped function.
-func emitWrappedFuncInfo(e *ssafn, pp *objw.Progs) {
+func wrappedFuncInfo(fn *ir.Func) *obj.LSym {
 	if base.Ctxt.Flag_linkshared {
 		// Relative reference (SymPtrOff) to another shared object doesn't work.
 		// Unfortunate.
-		return
+		return nil
 	}
 
-	wfn := e.curfn.WrappedFunc
+	wfn := fn.WrappedFunc
 	if wfn == nil {
-		return
+		return nil
 	}
 
 	wsym := wfn.Linksym()
@@ -7115,7 +7118,15 @@ func emitWrappedFuncInfo(e *ssafn, pp *objw.Progs) {
 		x.Set(obj.AttrContentAddressable, true)
 		x.Align = 4
 	})
-	e.curfn.LSym.Func().WrapInfo = x
+	fn.LSym.Func().WrapInfo = x
+	return x
+}
+
+func emitWrappedFuncInfo(e *ssafn, pp *objw.Progs) {
+	x := wrappedFuncInfo(e.curfn)
+	if x == nil {
+		return
+	}
 
 	// Emit a funcdata pointing at the wrap info data.
 	p := pp.Prog(obj.AFUNCDATA)
