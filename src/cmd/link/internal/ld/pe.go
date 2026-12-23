@@ -2069,7 +2069,7 @@ func (ctxt *Link) llvmWindowsTLS() {
 	}
 	load := ldr.Lookup("runtime.llvmLoadG", 0)
 	for s, end := loader.Sym(1), loader.Sym(ldr.NDef()); s < end; s++ {
-		if ldr.SymType(s) != sym.STEXT {
+		if !ldr.SymType(s).IsText() {
 			continue
 		}
 		rs := ldr.Relocs(s)

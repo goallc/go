@@ -92,7 +92,12 @@ func main() {
 func TestWindowsAMD64GReload(t *testing.T) {
 	testenv.MustHaveGoBuild(t)
 	exe := filepath.Join(t.TempDir(), "hello.exe")
-	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-o", exe, filepath.Join(testenv.GOROOT(t), "test", "helloworld.go"))
+	// Exercise both ordinary text and the separate FIPS text section.
+	source := filepath.Join(t.TempDir(), "main.go")
+	if err := os.WriteFile(source, []byte("package main\nimport \"crypto/sha256\"\nfunc main() { println(sha256.Sum256(nil)[0]) }\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-o", exe, source)
 	cmd.Env = append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("building Windows executable: %v\n%s", err, out)
