@@ -1,4 +1,4 @@
-name: Go 1.28 arm64 compiler diagnostics
+name: Go 1.28 amd64 compiler diagnostics
 on: workflow_dispatch
 permissions:
   actions: read
@@ -8,7 +8,7 @@ defaults:
     shell: bash
 jobs:
   control:
-    runs-on: ubuntu-22.04-arm
+    runs-on: ubuntu-22.04
     env:
       GOROOT: ${{ github.workspace }}
       GOENV: 'off'
@@ -17,7 +17,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 0d6ecb888dc4fcd45d8ac6e9b4dc9da69365194e
+          ref: 34017525c782eb0fff85cfa2c0556461fce37462
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
@@ -25,9 +25,9 @@ jobs:
       - name: Download CI SDK
         uses: actions/download-artifact@v5
         with:
-          run-id: 51381427549
+          run-id: 51379064661
           github-token: ${{ github.token }}
-          name: goallc-sdk-linux-arm64
+          name: goallc-sdk-linux-amd64
           path: ${{ runner.temp }}/sdk
 
       - name: Restore CI SDK
@@ -65,14 +65,20 @@ jobs:
           ./bin/go tool compile -V=full
           .goallc/llvm/bin/FileCheck --version
 
-      - name: Inspect inline metadata
+      - name: Capture Go 1.28 codegen IR
         run: |
-          export GOTMPDIR="$RUNNER_TEMP"
-          python3 - <<'PYTHON'
-          from pathlib import Path
-          Path('test.go').write_text(Path('src/cmd/link/internal/ld/optimized_inline_test.go').read_text().split(chr(96))[1])
-          PYTHON
-          go build -o "$RUNNER_TEMP/test" -work -gcflags=-llvm-keep-ir test.go
-          go tool objdump -s '^main.main$' "$RUNNER_TEMP/test" | head -40
-          find "$GOTMPDIR" -name '*.ll' -exec grep -HE '#dbg_label|DILocation\(line: (17|18|19),|DILabel\(' {} + |cut -c1-265|head -80
-          readelf -wi "$RUNNER_TEMP/test" |grep -E -A58 'DW_AT_name +: main.main$|DW_AT_name +: main.initialize$|DW_AT_name +: main.inlineThis$'|head -160
+          mkdir -p "$RUNNER_TEMP/out"
+          out="$RUNNER_TEMP/out"
+          go list -export -f '{{if .Export}}packagefile {{.ImportPath}}={{.Export}}{{end}}' std > "$RUNNER_TEMP/importcfg"
+          for f in test/codegen/{llvm_*,statepoint,closure,smallintiface,spectre,issue52635,interface}.go; do
+            a="$out/$(basename "$f" .go)"
+            flags=$(head -1 "$f" | sed -n 's/.*-gcflags=//p')
+            if go tool compile -p=codegen -importcfg="$RUNNER_TEMP/importcfg" -enablellvm -llvm-keep-ir -c=16 -o "$a" $flags "$f"; then
+              go tool objdump "$a" > "$a.asm"
+              rm -f "$a" "$a.raw.ll"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codegen
+          path: ${{ runner.temp }}/out
