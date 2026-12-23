@@ -67,7 +67,7 @@ jobs:
 
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          ref: d1e689499fa2fd3d8de9cc3af15ddd012ee26e7e
+          ref: c36fe13c17589f1b30ed51bea1e182ed67d91e6c
           persist-credentials: false
           sparse-checkout: |
             test/llvm_simd_signed_shift.dir
