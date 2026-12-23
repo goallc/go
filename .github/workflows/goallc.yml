@@ -91,7 +91,7 @@ jobs:
           rev='6abf345d0248377bf27297cf765d0ee616102794'
           test "$(gh api repos/goallc/llvm-project/pulls/200 --jq .head.sha)" = "$rev"
           run=51433175230
-          test "$(gh api repos/goallc/go/actions/runs/$run --jq .head_sha)" = 92638c48b0e7ea03532c17a3702b93a7bdfe41df
+          test "$(gh api repos/goallc/go/actions/runs/$run --jq .head_sha)" = 9277b6a3e6c90f9f7b57ab5720488441e9107ea5
           prefix="goallc-llvm-commit-$rev"
           echo "mode=actions" >> "$GITHUB_OUTPUT"
           echo "revision=$rev" >> "$GITHUB_OUTPUT"
