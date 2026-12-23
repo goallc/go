@@ -911,6 +911,11 @@ func setGoObjDataFlags(g llvm.Value, s *obj.LSym) {
 	if s.Static() && s.DuplicateOK() {
 		flag |= 1 << 0 // goobj.SymFlagDupok
 	}
+	// Go 1.28 also marks function-value data for reflect.Value.Method
+	// and MethodByName. The linker sees the flag when the data is live.
+	if s.ReflectMethod() {
+		flag |= goobj.SymFlagReflectMethod
+	}
 	// A noalg descriptor shares its symbol with the full descriptor.
 	// The linker must prefer the definition that carries equality and hash.
 	if s.WeakDef() {
