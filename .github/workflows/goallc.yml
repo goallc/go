@@ -30,22 +30,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: linux
-            arch: amd64
-            runner: ubuntu-22.04
-            build_jobs: 2
-          - os: linux
-            arch: arm64
-            runner: ubuntu-22.04-arm
-            build_jobs: auto
           - os: darwin
             arch: arm64
-            runner: macos-15
+            runner: macos-26
             build_jobs: 3
-          - os: windows
-            arch: amd64
-            runner: windows-2025
-            build_jobs: 4
     defaults:
       run:
         shell: bash
