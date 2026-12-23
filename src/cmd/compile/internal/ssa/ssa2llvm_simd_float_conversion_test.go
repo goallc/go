@@ -181,3 +181,22 @@ func TestLLVMGeneratedSIMDFloatConversions(t *testing.T) {
 		}
 	}
 }
+
+// Go 1.28 conversions keep the vector width and widen only the low lanes.
+// Using the old full-result width here can introduce AVX-512 instructions
+// into functions guarded only by AVX or AVX2.
+func TestLLVMWidthPreservingConversionProfiles(t *testing.T) {
+	for op, want := range map[ssaop.Op]string{
+		ssaop.OpConvertToFloat64Float32x8: goCPUProfileX86AVX,
+		ssaop.OpConvertToFloat64Int32x8:   goCPUProfileX86AVX,
+		ssaop.OpExtendToInt16Int8x16:      goCPUProfileX86AVX,
+		ssaop.OpExtendToInt16Int8x32:      goCPUProfileX86AVX2,
+		ssaop.OpExtendToUint32Uint16x16:   goCPUProfileX86AVX2,
+		ssaop.OpExtendToInt64Int32x8:      goCPUProfileX86AVX2,
+	} {
+		info, ok := goALLCSIMDInfo(op)
+		if !ok || info.amd64.cpuProfile != want {
+			t.Errorf("%s: got profile %q, want %q", op, info.amd64.cpuProfile, want)
+		}
+	}
+}
