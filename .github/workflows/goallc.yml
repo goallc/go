@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: goallc-llvm-slots-${{ github.event.pull_request.number || github.ref }}
+  group: goallc-llvm-repro-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -50,8 +50,8 @@ jobs:
       run:
         shell: bash
     env:
-      LLVM_SOURCE_REVISION: 6abf345d0248377bf27297cf765d0ee616102794
-      LLVM_ARTIFACT_PREFIX: goallc-llvm-commit-6abf345d0248377bf27297cf765d0ee616102794
+      LLVM_SOURCE_REVISION: 7bb5a87ce948b233c47a99be04db8cd4a76d200e
+      LLVM_ARTIFACT_PREFIX: goallc-llvm-commit-7bb5a87ce948b233c47a99be04db8cd4a76d200e
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 5G
 
