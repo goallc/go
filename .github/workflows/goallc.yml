@@ -65,27 +65,33 @@ jobs:
           ./bin/go tool compile -V=full
           .goallc/llvm/bin/FileCheck --version
 
-      - name: Inspect reproducibility and shared code
+      - name: Compare CPU object files and inspect duplicate symbols
         run: |
           export GOFLAGS=-tags=llvm23,staticllvm,goallcplugin
-          export CGO_LDFLAGS_ALLOW='.*'
-          root="$GOROOT"
-          cd "$RUNNER_TEMP"
-          echo 'package main; func main(){}' > main.go
-          for i in 1 2; do
-            ln -s "$root" "$PWD/goroot$i"
-            GOROOT="$PWD/goroot$i" GOCACHE="$PWD/cache$i" GODEBUG=gocachehash=1 go build -o bin$i -trimpath main.go 2>"hash$i"
-            go tool buildid bin$i
-            grep '^HASH\[link' "hash$i" >"link$i" || true
+          cd src
+          for i in {1..6}; do
+            mkdir "$RUNNER_TEMP/c$i"
+            GOTMPDIR="$RUNNER_TEMP/c$i" go build -work -a -gcflags=internal/cpu=-llvm-keep-ir -o "$RUNNER_TEMP/c$i/cpu.a" internal/cpu
+            (cd "$RUNNER_TEMP/c$i"; find . -name '*.ll' -o -name '_go_.o' -o -name 'cpu.a' | sort | xargs sha256sum)
           done
-          diff -u link1 link2 | head -70 || true
-          cd "$root/src"
-          for i in 16 17; do
-            GOMAXPROCS=$i go build -a -o "$RUNNER_TEMP/gofmt$i" cmd/gofmt
-            go tool buildid "$RUNNER_TEMP/gofmt$i"
-            GOMAXPROCS=$i go list -deps -export -f '{{.ImportPath}} {{.BuildID}}' cmd/gofmt >"$RUNNER_TEMP/list$i"
-          done
-          cd "$RUNNER_TEMP"
-          diff list16 list17 | head -60 || true
-          cmp -l gofmt16 gofmt17 | head -20 || true
-          readelf -SW gofmt16 | head -40
+          python3 - <<'PY'
+          import os,pathlib,difflib
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          for pattern in ['*.a.ll','*.opt.ll','_go_.o','cpu.a']:
+              files=sorted(root.glob('c[1-6]/**/'+pattern))
+              if not files: continue
+              old=files[0].read_bytes()
+              for other in files[1:]:
+                  new=other.read_bytes()
+                  if old==new: continue
+                  print(files[0],other,len(old),len(new))
+                  if pattern.endswith('ll'):
+                      print('\n'.join(list(difflib.unified_diff(old.decode().splitlines(),new.decode().splitlines(),n=1))[:24])[:2400])
+                  else:
+                      j=next((i for i,(x,y) in enumerate(zip(old,new)) if x!=y),0)
+                      print(j,old[j-30:j+75],new[j-30:j+75])
+                  break
+          PY
+          pkg=vendor/golang.org/x/tools/internal/typesinternal/typeindex
+          go build -work -gcflags="$pkg=-llvm-keep-ir" -buildmode=shared -o "$RUNNER_TEMP/ty.so" "$pkg" || true
+          grep -h '^define .*Calls.func1-range1' /tmp/go-build*/export/*.opt.ll | head -20
