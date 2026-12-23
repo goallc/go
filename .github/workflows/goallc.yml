@@ -28,7 +28,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: goallc-seh-${{ inputs.platform }}-${{ github.workflow }}-${{ github.ref }}
+  group: goallc-trace-${{ inputs.platform }}-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -61,7 +61,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 3ea34c2312e7dfc4ecfdd86de4e2c23a9d3792f9
+          ref: 0967ff0b0a1954cf1b2dc42e96f7e932b63f3acc
           persist-credentials: false
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -88,10 +88,10 @@ jobs:
         run: |
           set -euo pipefail
           test "${{ inputs.publish }}" = false
-          rev='65b3a77413322e4940ae305dc864c9900dad2a2c'
+          rev='89e815d3c2c49e36a6ab1cc5577a0fcc83220916'
           test "$(gh api repos/goallc/llvm-project/pulls/200 --jq .head.sha)" = "$rev"
-          run=51394629127
-          test "$(gh api repos/goallc/go/actions/runs/$run --jq .head_sha)" = 313d3bbf50e149e8c10542c7077977d53003c0a8
+          run=51398443983
+          test "$(gh api repos/goallc/go/actions/runs/$run --jq .head_sha)" = 92638c48b0e7ea03532c17a3702b93a7bdfe41df
           prefix="goallc-llvm-commit-$rev"
           echo "mode=actions" >> "$GITHUB_OUTPUT"
           echo "revision=$rev" >> "$GITHUB_OUTPUT"
@@ -149,7 +149,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 3ea34c2312e7dfc4ecfdd86de4e2c23a9d3792f9
+          ref: 0967ff0b0a1954cf1b2dc42e96f7e932b63f3acc
           persist-credentials: false
 
       - name: Install bootstrap Go
@@ -195,7 +195,7 @@ jobs:
         uses: actions/download-artifact@v5
         with:
           github-token: ${{ github.token }}
-          run-id: 51394629127
+          run-id: 51398443983
           name: ${{ needs.llvm-payload.outputs.asset_prefix }}-${{ matrix.name }}
           path: ${{ runner.temp }}
 
@@ -496,7 +496,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 3ea34c2312e7dfc4ecfdd86de4e2c23a9d3792f9
+          ref: 0967ff0b0a1954cf1b2dc42e96f7e932b63f3acc
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
