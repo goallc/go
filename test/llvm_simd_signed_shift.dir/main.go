@@ -97,42 +97,42 @@ func shiftUint8x16(x []uint8, counts []int8, out, saturated []uint8) {
 func shiftInt16x8(x []int16, counts []int16, out, saturated []int16) {
 	a, b := archsimd.LoadInt16x8(x), archsimd.LoadInt16x8(counts)
 	a.Scale(b).Store(out)
-	a.ScaleSaturated(b).Store(saturated)
+	a.ScaleSaturated(b.ToBits().ReshapeToUint8s().BitsToInt8()).Store(saturated)
 }
 
 //go:noinline
 func shiftUint16x8(x []uint16, counts []int16, out, saturated []uint16) {
 	a, b := archsimd.LoadUint16x8(x), archsimd.LoadInt16x8(counts)
 	a.Scale(b).Store(out)
-	a.ScaleSaturated(b).Store(saturated)
+	a.ScaleSaturated(b.ToBits().ReshapeToUint8s().BitsToInt8()).Store(saturated)
 }
 
 //go:noinline
 func shiftInt32x4(x []int32, counts []int32, out, saturated []int32) {
 	a, b := archsimd.LoadInt32x4(x), archsimd.LoadInt32x4(counts)
 	a.Scale(b).Store(out)
-	a.ScaleSaturated(b).Store(saturated)
+	a.ScaleSaturated(b.ToBits().ReshapeToUint8s().BitsToInt8()).Store(saturated)
 }
 
 //go:noinline
 func shiftUint32x4(x []uint32, counts []int32, out, saturated []uint32) {
 	a, b := archsimd.LoadUint32x4(x), archsimd.LoadInt32x4(counts)
 	a.Scale(b).Store(out)
-	a.ScaleSaturated(b).Store(saturated)
+	a.ScaleSaturated(b.ToBits().ReshapeToUint8s().BitsToInt8()).Store(saturated)
 }
 
 //go:noinline
 func shiftInt64x2(x []int64, counts []int64, out, saturated []int64) {
 	a, b := archsimd.LoadInt64x2(x), archsimd.LoadInt64x2(counts)
 	a.Scale(b).Store(out)
-	a.ScaleSaturated(b).Store(saturated)
+	a.ScaleSaturated(b.ToBits().ReshapeToUint8s().BitsToInt8()).Store(saturated)
 }
 
 //go:noinline
 func shiftUint64x2(x []uint64, counts []int64, out, saturated []uint64) {
 	a, b := archsimd.LoadUint64x2(x), archsimd.LoadInt64x2(counts)
 	a.Scale(b).Store(out)
-	a.ScaleSaturated(b).Store(saturated)
+	a.ScaleSaturated(b.ToBits().ReshapeToUint8s().BitsToInt8()).Store(saturated)
 }
 
 func main() {
