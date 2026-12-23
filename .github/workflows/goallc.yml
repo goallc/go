@@ -67,7 +67,7 @@ jobs:
 
       - name: Verify lowering tables and CPU feature generation
         working-directory: src/simd/internal/_gen
-        run: go test ./cmd/goallcsimd ./cmd/goallccpu ./sgutil
+        run: GOTOOLCHAIN=go1.28rc1 go test ./cmd/goallcsimd ./cmd/goallccpu ./sgutil
 
       - name: Resolve LLVM payload
         id: resolve
