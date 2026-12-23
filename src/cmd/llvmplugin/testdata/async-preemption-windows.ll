@@ -1,5 +1,6 @@
 target triple = "x86_64-pc-windows-goobj"
 
+declare goabi0 void @"runtime.morestack_noctxt<builtin.249><ABI0>"()
 declare goabi0 void @"probe.asm<ABI0>"()
 declare i64 @llvm.read_register.i64(metadata)
 
