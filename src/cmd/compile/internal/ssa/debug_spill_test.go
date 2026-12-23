@@ -107,7 +107,8 @@ func f(p1, p2, p3, p4, p5, p6, p7, p8, a, b int) int {
 		t.Fatal(err)
 	}
 
-	cmd := testenv.Command(t, testenv.GoToolPath(t), "tool", "compile", "-d=locationlists=2", "-o", filepath.Join(dir, "p.o"), srcFile)
+	// The diagnostic below is emitted by the native SSA register allocator.
+	cmd := testenv.Command(t, testenv.GoToolPath(t), "tool", "compile", "-enablellvm=false", "-d=locationlists=2", "-o", filepath.Join(dir, "p.o"), srcFile)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "GOSSAFUNC=f")
 	out, err := cmd.CombinedOutput()
