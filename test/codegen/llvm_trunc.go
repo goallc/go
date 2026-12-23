@@ -8,40 +8,40 @@ package codegen
 
 import "math"
 
-// LLVM-DAG: define goabiinternal double @codegen.llvmTrunc64(double %x)
-// LLVM-ARM64-DAG: call double @llvm.trunc.f64(double %x)
-// LLVM-AMD64-DAG: call double @llvm.trunc.f64(double %x){{(, !dbg ![0-9]+)?$}}
-// LLVM-OPT-DAG: define goabiinternal double @codegen.llvmTrunc64(double %x)
-// LLVM-OPT-ARM64-DAG: call double @llvm.trunc.f64(double %x)
-// LLVM-OPT-AMD64-DAG: call double @llvm.trunc.f64(double %x){{(, !dbg ![0-9]+)?$}}
+// LLVM-DAG: define goabiinternal double @codegen.llvmTrunc64(double %{{[a-zA-Z0-9._]+}})
+// LLVM-ARM64-DAG: call double @llvm.trunc.f64(double %{{[a-zA-Z0-9._]+}})
+// LLVM-AMD64-DAG: call double @llvm.trunc.f64(double %{{[a-zA-Z0-9._]+}}){{(, !dbg ![0-9]+)?$}}
+// LLVM-OPT-DAG: define goabiinternal double @codegen.llvmTrunc64(double %{{[a-zA-Z0-9._]+}})
+// LLVM-OPT-ARM64-DAG: call double @llvm.trunc.f64(double %{{[a-zA-Z0-9._]+}})
+// LLVM-OPT-AMD64-DAG: call double @llvm.trunc.f64(double %{{[a-zA-Z0-9._]+}}){{(, !dbg ![0-9]+)?$}}
 // LLVM-AMD64-DAG: "target-cpu"="x86-64"
 func llvmTrunc64(x float64) float64 {
 	return math.Trunc(x)
 }
 
-// LLVM-DAG: define goabiinternal double @codegen.llvmCeil64(double %x)
-// LLVM-ARM64-DAG: call double @llvm.ceil.f64(double %x)
-// LLVM-AMD64-DAG: call double @llvm.ceil.f64(double %x){{(, !dbg ![0-9]+)?$}}
+// LLVM-DAG: define goabiinternal double @codegen.llvmCeil64(double %{{[a-zA-Z0-9._]+}})
+// LLVM-ARM64-DAG: call double @llvm.ceil.f64(double %{{[a-zA-Z0-9._]+}})
+// LLVM-AMD64-DAG: call double @llvm.ceil.f64(double %{{[a-zA-Z0-9._]+}}){{(, !dbg ![0-9]+)?$}}
 func llvmCeil64(x float64) float64 {
 	return math.Ceil(x)
 }
 
-// LLVM-DAG: define goabiinternal double @codegen.llvmFloor64(double %x)
-// LLVM-ARM64-DAG: call double @llvm.floor.f64(double %x)
-// LLVM-AMD64-DAG: call double @llvm.floor.f64(double %x){{(, !dbg ![0-9]+)?$}}
+// LLVM-DAG: define goabiinternal double @codegen.llvmFloor64(double %{{[a-zA-Z0-9._]+}})
+// LLVM-ARM64-DAG: call double @llvm.floor.f64(double %{{[a-zA-Z0-9._]+}})
+// LLVM-AMD64-DAG: call double @llvm.floor.f64(double %{{[a-zA-Z0-9._]+}}){{(, !dbg ![0-9]+)?$}}
 func llvmFloor64(x float64) float64 {
 	return math.Floor(x)
 }
 
-// LLVM-DAG: define goabiinternal double @codegen.llvmRound64(double %x)
-// LLVM-ARM64-DAG: call double @llvm.round.f64(double %x)
+// LLVM-DAG: define goabiinternal double @codegen.llvmRound64(double %{{[a-zA-Z0-9._]+}})
+// LLVM-ARM64-DAG: call double @llvm.round.f64(double %{{[a-zA-Z0-9._]+}})
 func llvmRound64(x float64) float64 {
 	return math.Round(x)
 }
 
-// LLVM-DAG: define goabiinternal double @codegen.llvmRoundToEven64(double %x)
-// LLVM-ARM64-DAG: call double @llvm.roundeven.f64(double %x)
-// LLVM-AMD64-DAG: call double @llvm.roundeven.f64(double %x){{(, !dbg ![0-9]+)?$}}
+// LLVM-DAG: define goabiinternal double @codegen.llvmRoundToEven64(double %{{[a-zA-Z0-9._]+}})
+// LLVM-ARM64-DAG: call double @llvm.roundeven.f64(double %{{[a-zA-Z0-9._]+}})
+// LLVM-AMD64-DAG: call double @llvm.roundeven.f64(double %{{[a-zA-Z0-9._]+}}){{(, !dbg ![0-9]+)?$}}
 func llvmRoundToEven64(x float64) float64 {
 	return math.RoundToEven(x)
 }

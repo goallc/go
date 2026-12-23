@@ -15,14 +15,14 @@ import (
 // An imported method's package index must survive a linkname to the same
 // symbol. Treating it as a name-based pull incorrectly fails the link check.
 //
-//go:linkname validType go/types.(*Checker).validType
-func validType(*types.Checker, *types.Named)
+//go:linkname isBoundedType go/types.(*Checker).isBoundedType
+func isBoundedType(*types.Checker, *types.Named)
 
 func main() {
 	pkg := types.NewPackage("example.com/p", "p")
 	check := types.NewChecker(&types.Config{}, token.NewFileSet(), pkg, nil)
 	typ := types.NewNamed(types.NewTypeName(token.NoPos, pkg, "T", nil), types.Typ[types.Int], nil)
-	validType(check, typ)
+	isBoundedType(check, typ)
 	if typ.Underlying() != types.Typ[types.Int] {
 		panic("unexpected underlying type")
 	}

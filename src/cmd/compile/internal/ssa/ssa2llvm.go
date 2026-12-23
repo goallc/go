@@ -5010,6 +5010,11 @@ func LLVMCompile(f *Func, storeOrder func([]*Value, *SparseSet, []int32) []*Valu
 	if f.OwnAux == nil || f.OwnAux.Fn == nil || f.OwnAux.ABIInfo() == nil {
 		f.Fe.Fatalf(f.Entry.Pos, "missing function ABI information in LLVM lowering for %s", f.Name)
 	}
+	// ssagen.Compile reports oversized frames after buildssa returns.
+	// Avoid materializing ABI metadata with truncated frame offsets.
+	if f.OwnAux.ArgWidth() >= 1<<30 {
+		return
+	}
 	sig := llvmSignature(f.OwnAux, f.Config.SoftFloat)
 	if llvmFunctionUsesClosureContext(f) {
 		sig = sig.withClosureContext()
