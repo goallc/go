@@ -1,7 +1,7 @@
 # GoALLC
 
 [![Release](https://img.shields.io/github/v/release/goallc/go)](https://github.com/goallc/go/releases)
-[![CI](https://github.com/goallc/go/actions/workflows/goallc.yml/badge.svg?branch=go1.27.master)](https://github.com/goallc/go/actions/workflows/goallc.yml)
+[![CI](https://github.com/goallc/go/actions/workflows/goallc.yml/badge.svg?branch=go1.28.master)](https://github.com/goallc/go/actions/workflows/goallc.yml)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 
 English | [简体中文](README.zh-CN.md)
@@ -141,7 +141,7 @@ upstream include:
 
 ## Development
 
-The `go1.27.master` branch is based on Go 1.27.4.
+The `go1.28.master` branch is based on Go 1.28 RC1.
 
 For source builds, use the [GoALLC LLVM fork](https://github.com/goallc/llvm-project)
 and follow the [build guide (Chinese)](doc/goallc-build.md). Compatibility,

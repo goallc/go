@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"cmd/internal/obj"
 	"fmt"
@@ -49,13 +50,13 @@ func TestLLVMFunctionFreshResultEffects(t *testing.T) {
 					call := b.CreateCall(sig.Type, callee, args, "fresh")
 					call.SetInstructionCallConv(goABIInternalCallConv)
 					if modeled && boxed {
-						descriptor := &Value{Op: OpArg}
+						descriptor := &Value{Op: ssaop.OpArg}
 						if n >= 0 {
 							typ := types.NewArray(types.Types[types.TUINT8], n)
 							types.CalcSize(typ)
 							sym := &obj.LSym{Name: "type:alias-test"}
 							sym.NewTypeInfo().Type = typ
-							descriptor = &Value{Op: OpAddr, Aux: sym}
+							descriptor = &Value{Op: ssaop.OpAddr, Aux: sym}
 						}
 						source := &Value{Args: []*Value{descriptor}}
 						llvmFunctions.bindCall(call, callee, args, goABIInternalCallConv, source)

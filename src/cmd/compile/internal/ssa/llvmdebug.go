@@ -487,12 +487,12 @@ func (lfc *LLVMFuncContext) emitDebugVariables() {
 	argNos := make(map[int]int)
 	namedSlots := make(map[llvmLocalKey][]*LocalSlot)
 	for _, slot := range lfc.F.Names {
-		root := slot
+		root := &slot
 		for root.SplitOf != nil {
 			root = root.SplitOf
 		}
 		key := llvmLocalKeyForName(root.N)
-		namedSlots[key] = append(namedSlots[key], slot)
+		namedSlots[key] = append(namedSlots[key], &slot)
 	}
 	lfc.DebugValues = make(map[ID][]llvmDebugValue)
 	expr := llvmDIBuilder.CreateExpression(nil)
@@ -782,4 +782,13 @@ func (lfc *LLVMFuncContext) emitInlineMark(v *Value) {
 	location := GlobalCtxt.CreateDebugLocation(
 		callPos.RelLine(), callPos.RelCol(), scope, inlinedAt)
 	llvmDIBuilder.InsertLabelAtEnd(label, location, lfc.BBs[v.Block.ID])
+}
+
+func varOffset(slot LocalSlot) int64 {
+	offset := slot.Off
+	s := &slot
+	for ; s.SplitOf != nil; s = s.SplitOf {
+		offset += s.SplitOffset
+	}
+	return offset
 }

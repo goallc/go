@@ -6,6 +6,10 @@
 
 package ssa
 
+import (
+	"cmd/compile/internal/ssa/ssaop"
+)
+
 import "github.com/goallc/go-llvm"
 
 type llvmSIMDHelperKind uint8
@@ -32,37 +36,37 @@ type llvmSIMDHelper struct {
 func llvmSIMDHelperInfo(v *Value) (llvmSIMDHelper, bool) {
 	h := llvmSIMDHelper{profile: goCPUProfileX86AVX}
 	switch v.Op {
-	case OpCvt16toMask8x16, OpCvt32toMask8x32, OpCvt64toMask8x64:
+	case ssaop.OpCvt16toMask8x16, ssaop.OpCvt32toMask8x32, ssaop.OpCvt64toMask8x64:
 		h.kind, h.bits = llvmSIMDFromBits, 8
-	case OpCvt8toMask16x8, OpCvt16toMask16x16, OpCvt32toMask16x32:
+	case ssaop.OpCvt8toMask16x8, ssaop.OpCvt16toMask16x16, ssaop.OpCvt32toMask16x32:
 		h.kind, h.bits = llvmSIMDFromBits, 16
-	case OpCvt8toMask32x4, OpCvt8toMask32x8, OpCvt16toMask32x16:
+	case ssaop.OpCvt8toMask32x4, ssaop.OpCvt8toMask32x8, ssaop.OpCvt16toMask32x16:
 		h.kind, h.bits = llvmSIMDFromBits, 32
-	case OpCvt8toMask64x2, OpCvt8toMask64x4, OpCvt8toMask64x8:
+	case ssaop.OpCvt8toMask64x2, ssaop.OpCvt8toMask64x4, ssaop.OpCvt8toMask64x8:
 		h.kind, h.bits = llvmSIMDFromBits, 64
-	case OpCvtMask8x16to16, OpCvtMask8x32to32, OpCvtMask8x64to64:
+	case ssaop.OpCvtMask8x16to16, ssaop.OpCvtMask8x32to32, ssaop.OpCvtMask8x64to64:
 		h.kind, h.bits = llvmSIMDToBits, 8
-	case OpCvtMask16x8to8, OpCvtMask16x16to16, OpCvtMask16x32to32:
+	case ssaop.OpCvtMask16x8to8, ssaop.OpCvtMask16x16to16, ssaop.OpCvtMask16x32to32:
 		h.kind, h.bits = llvmSIMDToBits, 16
-	case OpCvtMask32x4to8, OpCvtMask32x8to8, OpCvtMask32x16to16:
+	case ssaop.OpCvtMask32x4to8, ssaop.OpCvtMask32x8to8, ssaop.OpCvtMask32x16to16:
 		h.kind, h.bits = llvmSIMDToBits, 32
-	case OpCvtMask64x2to8, OpCvtMask64x4to8, OpCvtMask64x8to8:
+	case ssaop.OpCvtMask64x2to8, ssaop.OpCvtMask64x4to8, ssaop.OpCvtMask64x8to8:
 		h.kind, h.bits = llvmSIMDToBits, 64
-	case OpIsZeroVec:
+	case ssaop.OpIsZeroVec:
 		h.kind, h.bits = llvmSIMDIsZero, 8
-	case OpAMD64VZEROUPPER:
+	case ssaop.OpAMD64VZEROUPPER:
 		h.kind, h.bits = llvmSIMDClearUpper, 8
-	case OpIsNaNFloat32x4, OpIsNaNFloat32x8, OpIsNaNFloat32x16:
+	case ssaop.OpIsNaNFloat32x4, ssaop.OpIsNaNFloat32x8, ssaop.OpIsNaNFloat32x16:
 		h.kind, h.bits = llvmSIMDIsNaN, 32
-	case OpIsNaNFloat64x2, OpIsNaNFloat64x4, OpIsNaNFloat64x8:
+	case ssaop.OpIsNaNFloat64x2, ssaop.OpIsNaNFloat64x4, ssaop.OpIsNaNFloat64x8:
 		h.kind, h.bits = llvmSIMDIsNaN, 64
-	case OpLoadMasked8, OpStoreMasked8:
+	case ssaop.OpLoadMasked8, ssaop.OpStoreMasked8:
 		h.kind, h.bits = llvmSIMDMaskedLoad, 8
-	case OpLoadMasked16, OpStoreMasked16:
+	case ssaop.OpLoadMasked16, ssaop.OpStoreMasked16:
 		h.kind, h.bits = llvmSIMDMaskedLoad, 16
-	case OpLoadMasked32, OpStoreMasked32:
+	case ssaop.OpLoadMasked32, ssaop.OpStoreMasked32:
 		h.kind, h.bits = llvmSIMDMaskedLoad, 32
-	case OpLoadMasked64, OpStoreMasked64:
+	case ssaop.OpLoadMasked64, ssaop.OpStoreMasked64:
 		h.kind, h.bits = llvmSIMDMaskedLoad, 64
 	default:
 		return h, false

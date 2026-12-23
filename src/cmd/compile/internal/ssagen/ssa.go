@@ -623,7 +623,7 @@ func buildssa(compiler ssa.Compiler, fn *ir.Func, worker int, isPgoHot bool) (*s
 		// spills. Native AllocFrame requires native register allocation.
 		// ABI analysis and ArgInfo generation above, and package-level Go
 		// data emission after function compilation, are still required.
-		return s.f
+		return s.f, htmlWriter
 	}
 
 	fe.AllocFrame(s.f)

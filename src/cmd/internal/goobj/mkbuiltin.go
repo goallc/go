@@ -90,6 +90,10 @@ func mkbuiltin(w io.Writer) {
 				}
 				for _, name := range spec.Names {
 					declName := pkg + "." + name.Name
+					// The LLVM multiversioning pass resolves this symbol by its literal name.
+					if declName == "runtime.goallcCPUFeatures" {
+						continue
+					}
 					decls[declName] = true
 					fmt.Fprintf(w, "{%q, 0},\n", declName) // variables are ABI0
 					builtinIndex++

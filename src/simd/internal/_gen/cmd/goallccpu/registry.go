@@ -4,7 +4,7 @@
 
 // Package goallccpu shares GoALLC CPU profile data across SIMD generation and
 // the compiler, plugin and runtime table emitters.
-package goallccpu
+package main
 
 // A feature's bit is an observable runtime predicate. Provides describes only
 // instruction capabilities, NEVER additional true runtime predicates. Keep bit

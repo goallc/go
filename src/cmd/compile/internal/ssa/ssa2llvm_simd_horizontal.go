@@ -39,6 +39,22 @@ func (lfc *LLVMFuncContext) simdHorizontal(v *Value, info goALLCSIMDOpInfo, lane
 	}
 	a := lfc.b.CreateShuffleVector(x, y, llvmVectorShuffleMask(even...), v.String()+".even")
 	b := lfc.b.CreateShuffleVector(x, y, llvmVectorShuffleMask(odd...), v.String()+".odd")
+	if info.lowering == goALLCSIMDLowerPairMin || info.lowering == goALLCSIMDLowerPairMax {
+		op := "min"
+		if info.lowering == goALLCSIMDLowerPairMax {
+			op = "max"
+		}
+		switch info.lane {
+		case goALLCSIMDLaneFloat:
+			op += "imum"
+		case goALLCSIMDLaneInt:
+			op = "s" + op
+		case goALLCSIMDLaneUint:
+			op = "u" + op
+		}
+		fn := getLLVMIntrinsicDeclaration("llvm."+op, a.Type())
+		return lfc.simdLaneResult(v, lfc.b.CreateCall(fn.GlobalValueType(), fn, []llvm.Value{a, b}, v.String()))
+	}
 	build := lfc.b.CreateAdd
 	if subtract {
 		build = lfc.b.CreateSub

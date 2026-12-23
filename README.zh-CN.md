@@ -1,7 +1,7 @@
 # GoALLC
 
 [![Release](https://img.shields.io/github/v/release/goallc/go)](https://github.com/goallc/go/releases)
-[![CI](https://github.com/goallc/go/actions/workflows/goallc.yml/badge.svg?branch=go1.27.master)](https://github.com/goallc/go/actions/workflows/goallc.yml)
+[![CI](https://github.com/goallc/go/actions/workflows/goallc.yml/badge.svg?branch=go1.28.master)](https://github.com/goallc/go/actions/workflows/goallc.yml)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 
 [English](README.md) | 简体中文
@@ -129,7 +129,7 @@ GoALLC 0.1.0 与官方 Go 1.27.3 在 Linux amd64、Intel Core Ultra 9 185H 上�
 
 ## 参与开发
 
-`go1.27.master` 开发分支基于 Go 1.27.4。
+`go1.28.master` 开发分支基于 Go 1.28 RC1。
 
 从源码构建时，请使用 [GoALLC LLVM 分支仓库](https://github.com/goallc/llvm-project)，
 并参考[构建指南](doc/goallc-build.md)。兼容性、调试信息、实际工作负载的性能和 LTO

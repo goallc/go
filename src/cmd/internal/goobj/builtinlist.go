@@ -311,15 +311,15 @@ var builtins = [...]struct {
 }
 
 var lateBuiltins = [...]bool{
-	234: true,
-	235: true,
-	236: true,
 	237: true,
 	238: true,
 	239: true,
 	240: true,
 	241: true,
+	242: true,
+	243: true,
 	244: true,
-	245: true,
-	246: true,
+	247: true,
+	248: true,
+	249: true,
 }

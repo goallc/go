@@ -6,6 +6,10 @@
 
 package ssa
 
+import (
+	"cmd/compile/internal/ssa/ssaop"
+)
+
 import "cmd/compile/internal/ir"
 
 // planLocalLifetimes separates fixed stack allocation from storage lifetime.
@@ -18,7 +22,7 @@ func (lfc *LLVMFuncContext) planLocalLifetimes(ordered map[ID][]*Value) {
 	var keys []llvmLocalKey
 	for _, b := range f.Blocks {
 		for _, v := range ordered[b.ID] {
-			if v.Op != OpLocalAddr || v.Uses == 0 {
+			if v.Op != ssaop.OpLocalAddr || v.Uses == 0 {
 				continue
 			}
 			name, key := llvmLocalName(v)
@@ -45,13 +49,13 @@ func (lfc *LLVMFuncContext) planLocalLifetimes(ordered map[ID][]*Value) {
 		roots := addresses[key]
 		block := roots[0].Block
 		for _, root := range roots[1:] {
-			for block != root.Block && !dom.isAncestor(block, root.Block) {
+			for block != root.Block && !dom.IsAncestor(block, root.Block) {
 				block = idom[block.ID]
 			}
 		}
 		var first *Value
 		for _, v := range ordered[block.ID] {
-			if v.Op == OpLocalAddr && v.Uses != 0 {
+			if v.Op == ssaop.OpLocalAddr && v.Uses != 0 {
 				_, candidate := llvmLocalName(v)
 				if candidate == key {
 					first = v
@@ -90,13 +94,13 @@ func llvmLifetimeInitializedInBlock(address *Value, values []*Value) bool {
 			seen = true
 			continue
 		}
-		if !seen || v.Op == OpVarDef || v.Op == OpPhi {
+		if !seen || v.Op == ssaop.OpVarDef || v.Op == ssaop.OpPhi {
 			continue
 		}
 		switch v.Op {
-		case OpZero:
+		case ssaop.OpZero:
 			return v.Args[0] == address && v.AuxInt == address.Type.Elem().Size()
-		case OpStore:
+		case ssaop.OpStore:
 			return v.Args[0] == address && v.Args[1].Type.Size() == address.Type.Elem().Size()
 		}
 		if v.Type.IsMemory() || v.MemoryArg() != nil {
@@ -120,7 +124,7 @@ func llvmLifetimeCyclicBlocks(f *Func) []bool {
 		stack = append(stack, b)
 		onStack[b.ID] = true
 		for _, edge := range b.Succs {
-			succ := edge.b
+			succ := edge.B
 			if index[succ.ID] == 0 {
 				visit(succ)
 				low[b.ID] = min(low[b.ID], low[succ.ID])
@@ -137,7 +141,7 @@ func llvmLifetimeCyclicBlocks(f *Func) []bool {
 		}
 		isCycle := len(stack)-start > 1
 		for _, edge := range b.Succs {
-			isCycle = isCycle || edge.b == b
+			isCycle = isCycle || edge.B == b
 		}
 		for _, member := range stack[start:] {
 			cyclic[member.ID], onStack[member.ID] = isCycle, false

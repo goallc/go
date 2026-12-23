@@ -20,7 +20,6 @@ import (
 	"runtime"
 	"runtime/pprof"
 	"runtime/trace"
-	"simd/archsimd/_gen/sgutil"
 	"slices"
 	"sort"
 	"strings"
@@ -94,8 +93,6 @@ type arch struct {
 
 type comparableOpData struct {
 	name              string
-	simd              string // versioned GoALLC SIMD descriptor from simdgen
-	reg               regInfo
 	asm               string
 	typ               string // default result type
 	aux               string
@@ -312,159 +309,10 @@ func outFile(file string) string {
 	return *outDir + "/" + file
 }
 
-func goALLCSIMDConst(kind, value string, values map[string]string) string {
-	if c, ok := values[value]; ok {
-		return c
+func mkdirOutFile(file string) {
+	if err := os.MkdirAll(filepath.Dir(outFile(file)), 0777); err != nil {
+		log.Fatalf("can't create output directory for %s: %v", file, err)
 	}
-	log.Fatalf("unknown GoALLC SIMD %s %q", kind, value)
-	return ""
-}
-
-func goALLCSIMDArchLiteral(d sgutil.SIMDArchData) string {
-	fields := ""
-	if d.CPUProfile != "" {
-		fields = fmt.Sprintf("cpuProfile:%q", d.CPUProfile)
-	}
-	if d.OperandOrder != "" {
-		if fields != "" {
-			fields += ", "
-		}
-		fields += fmt.Sprintf("operandOrder:%q", d.OperandOrder)
-	}
-	return "goALLCSIMDArchInfo{" + fields + "}"
-}
-
-func goALLCSIMDOpLiteral(encoded string) string {
-	d, err := sgutil.DecodeSIMDOpData(encoded)
-	if err != nil {
-		log.Fatalf("invalid GoALLC SIMD descriptor: %v", err)
-	}
-	if d.LaneBits <= 0 || d.LaneBits > 255 {
-		log.Fatalf("GoALLC SIMD descriptor lane width does not fit: %d", d.LaneBits)
-	}
-	lowering := goALLCSIMDConst("lowering", d.Lowering, map[string]string{
-		"": "goALLCSIMDLowerNone", "add": "goALLCSIMDLowerAdd", "sub": "goALLCSIMDLowerSub",
-		"sat-add": "goALLCSIMDLowerAddSaturated", "sat-sub": "goALLCSIMDLowerSubSaturated",
-		"extract-element": "goALLCSIMDLowerExtractElement", "insert-element": "goALLCSIMDLowerInsertElement",
-		"reduce-add": "goALLCSIMDLowerReduceAdd", "reduce-max": "goALLCSIMDLowerReduceMax", "reduce-min": "goALLCSIMDLowerReduceMin",
-		"mul": "goALLCSIMDLowerMul", "div": "goALLCSIMDLowerDiv", "and": "goALLCSIMDLowerAnd",
-		"or": "goALLCSIMDLowerOr", "xor": "goALLCSIMDLowerXor", "andnot": "goALLCSIMDLowerAndNot",
-		"ornot": "goALLCSIMDLowerOrNot", "not": "goALLCSIMDLowerNot", "neg": "goALLCSIMDLowerNeg",
-		"abs": "goALLCSIMDLowerAbs", "equal": "goALLCSIMDLowerEqual", "not-equal": "goALLCSIMDLowerNotEqual",
-		"sqrt": "goALLCSIMDLowerSqrt", "round-even": "goALLCSIMDLowerRoundEven",
-		"scale":      "goALLCSIMDLowerScale",
-		"reciprocal": "goALLCSIMDLowerReciprocal", "reciprocal-sqrt": "goALLCSIMDLowerReciprocalSqrt",
-		"floor": "goALLCSIMDLowerFloor", "ceil": "goALLCSIMDLowerCeil", "trunc": "goALLCSIMDLowerTrunc",
-		"round-scaled": "goALLCSIMDLowerRoundScaled", "floor-scaled": "goALLCSIMDLowerFloorScaled",
-		"ceil-scaled": "goALLCSIMDLowerCeilScaled", "trunc-scaled": "goALLCSIMDLowerTruncScaled",
-		"round-scaled-residue": "goALLCSIMDLowerRoundScaledResidue", "floor-scaled-residue": "goALLCSIMDLowerFloorScaledResidue",
-		"ceil-scaled-residue": "goALLCSIMDLowerCeilScaledResidue", "trunc-scaled-residue": "goALLCSIMDLowerTruncScaledResidue",
-		"bit-select": "goALLCSIMDLowerBitSelect", "bit-select-not": "goALLCSIMDLowerBitSelectNot",
-		"blend-bytes": "goALLCSIMDLowerBlendBytes", "ternary": "goALLCSIMDLowerTernary",
-		"blend-masked": "goALLCSIMDLowerBlendMasked",
-		"compress":     "goALLCSIMDLowerCompress", "expand": "goALLCSIMDLowerExpand",
-		"broadcast-low-masked": "goALLCSIMDLowerBroadcastLowMasked",
-		"ones-count":           "goALLCSIMDLowerOnesCount", "leading-zeros": "goALLCSIMDLowerLeadingZeros",
-		"max": "goALLCSIMDLowerMax", "min": "goALLCSIMDLowerMin",
-		"greater": "goALLCSIMDLowerGreater", "greater-equal": "goALLCSIMDLowerGreaterEqual",
-		"less": "goALLCSIMDLowerLess", "less-equal": "goALLCSIMDLowerLessEqual",
-		"average": "goALLCSIMDLowerAverage", "leading-sign-bits": "goALLCSIMDLowerLeadingSignBits",
-		"mul-high": "goALLCSIMDLowerMulHigh", "mul-sign": "goALLCSIMDLowerMulSign",
-		"mul-widen-even": "goALLCSIMDLowerMulWidenEven", "mul-widen-low": "goALLCSIMDLowerMulWidenLow",
-		"carryless-mul-widen-low": "goALLCSIMDLowerCarrylessMulWidenLow",
-		"carryless-mul":           "goALLCSIMDLowerCarrylessMul",
-		"aes-encrypt":             "goALLCSIMDLowerAESEncrypt", "aes-encrypt-last": "goALLCSIMDLowerAESEncryptLast",
-		"aes-decrypt": "goALLCSIMDLowerAESDecrypt", "aes-decrypt-last": "goALLCSIMDLowerAESDecryptLast",
-		"aes-keygen": "goALLCSIMDLowerAESKeygen", "aes-inverse-mix": "goALLCSIMDLowerAESInverseMix",
-		"gf-mul": "goALLCSIMDLowerGFMul", "gf-affine": "goALLCSIMDLowerGFAffine", "gf-affine-inverse": "goALLCSIMDLowerGFAffineInverse",
-		"sha1-rounds": "goALLCSIMDLowerSHA1Rounds", "sha1-next-e": "goALLCSIMDLowerSHA1NextE",
-		"sha1-message1": "goALLCSIMDLowerSHA1Message1", "sha1-message2": "goALLCSIMDLowerSHA1Message2",
-		"sha256-rounds": "goALLCSIMDLowerSHA256Rounds", "sha256-message1": "goALLCSIMDLowerSHA256Message1", "sha256-message2": "goALLCSIMDLowerSHA256Message2",
-		"mul-add-integer":   "goALLCSIMDLowerMulAddInteger",
-		"pair-add":          "goALLCSIMDLowerPairAdd",
-		"dot-pairs":         "goALLCSIMDLowerDotPairs",
-		"rotate-left":       "goALLCSIMDLowerRotateLeft",
-		"rotate-right":      "goALLCSIMDLowerRotateRight",
-		"funnel-left":       "goALLCSIMDLowerFunnelLeft",
-		"funnel-right":      "goALLCSIMDLowerFunnelRight",
-		"funnel-all-left":   "goALLCSIMDLowerFunnelAllLeft",
-		"funnel-all-right":  "goALLCSIMDLowerFunnelAllRight",
-		"dot-pairs-us-sat":  "goALLCSIMDLowerDotPairsUSSat",
-		"sum-8-abs-diff":    "goALLCSIMDLowerSum8AbsDiff",
-		"pair-sub":          "goALLCSIMDLowerPairSub",
-		"pair-add-128":      "goALLCSIMDLowerPairAdd128",
-		"pair-sub-128":      "goALLCSIMDLowerPairSub128",
-		"pair-sadd-sat":     "goALLCSIMDLowerPairSAddSat",
-		"pair-ssub-sat":     "goALLCSIMDLowerPairSSubSat",
-		"pair-sadd-sat-128": "goALLCSIMDLowerPairSAddSat128",
-		"pair-ssub-sat-128": "goALLCSIMDLowerPairSSubSat128",
-		"add-odd-sub-even":  "goALLCSIMDLowerAddOddSubEven",
-		"fma":               "goALLCSIMDLowerFMA", "fma-add-even": "goALLCSIMDLowerFMAAddEven", "fma-add-odd": "goALLCSIMDLowerFMAAddOdd",
-		"extend-integer": "goALLCSIMDLowerExtendInteger", "truncate-integer": "goALLCSIMDLowerTruncateInteger",
-		"saturate-integer": "goALLCSIMDLowerSaturateInteger", "saturate-integer-pack128": "goALLCSIMDLowerSaturateIntegerPack128",
-		"convert-float":          "goALLCSIMDLowerConvertFloat",
-		"permute-32-128":         "goALLCSIMDLowerPermute32_128",
-		"permute":                "goALLCSIMDLowerPermute",
-		"concat-permute":         "goALLCSIMDLowerConcatPermute",
-		"lookup-or-zero":         "goALLCSIMDLowerLookupOrZero",
-		"permute-or-zero":        "goALLCSIMDLowerPermuteOrZero",
-		"permute-or-zero-128":    "goALLCSIMDLowerPermuteOrZero128",
-		"permute-low-16-128":     "goALLCSIMDLowerPermuteLow16_128",
-		"permute-high-16-128":    "goALLCSIMDLowerPermuteHigh16_128",
-		"concat-select-128":      "goALLCSIMDLowerConcatSelect128",
-		"concat-permute-128":     "goALLCSIMDLowerConcatPermute128",
-		"concat-shift-bytes-128": "goALLCSIMDLowerConcatShiftBytes128",
-		"shift-all-left":         "goALLCSIMDLowerShiftAllLeft",
-		"shift-all-right":        "goALLCSIMDLowerShiftAllRight",
-		"shift-left":             "goALLCSIMDLowerShiftLeft",
-		"shift-right":            "goALLCSIMDLowerShiftRight",
-		"shift-signed-count":     "goALLCSIMDLowerShiftSignedCount",
-		"shift-signed-saturated": "goALLCSIMDLowerShiftSignedCountSaturated",
-		"get-low":                "goALLCSIMDLowerGetLow",
-		"get-high":               "goALLCSIMDLowerGetHigh",
-		"set-low":                "goALLCSIMDLowerSetLow",
-		"set-high":               "goALLCSIMDLowerSetHigh",
-		"broadcast-low":          "goALLCSIMDLowerBroadcastLow",
-		"interleave-low":         "goALLCSIMDLowerInterleaveLow",
-		"interleave-high":        "goALLCSIMDLowerInterleaveHigh",
-		"interleave-low-128":     "goALLCSIMDLowerInterleaveLow128",
-		"interleave-high-128":    "goALLCSIMDLowerInterleaveHigh128",
-		"concat-even":            "goALLCSIMDLowerConcatEven",
-		"concat-odd":             "goALLCSIMDLowerConcatOdd",
-		"interleave-even":        "goALLCSIMDLowerInterleaveEven",
-		"interleave-odd":         "goALLCSIMDLowerInterleaveOdd",
-	})
-	lane := goALLCSIMDConst("lane", d.Lane, map[string]string{
-		"int": "goALLCSIMDLaneInt", "uint": "goALLCSIMDLaneUint", "float": "goALLCSIMDLaneFloat",
-	})
-	archFields := ""
-	for _, arch := range []string{"amd64", "arm64"} {
-		data, ok := d.Arch[arch]
-		if !ok {
-			continue
-		}
-		if data != (sgutil.SIMDArchData{}) {
-			archFields += fmt.Sprintf(", %s:%s", arch, goALLCSIMDArchLiteral(data))
-		}
-	}
-	for arch := range d.Arch {
-		if arch != "amd64" && arch != "arm64" {
-			log.Fatalf("unknown GoALLC SIMD architecture %q", arch)
-		}
-	}
-	if d.ResultLaneBits < 0 || d.ResultLaneBits > 255 {
-		log.Fatalf("GoALLC SIMD descriptor result lane width does not fit: %d", d.ResultLaneBits)
-	}
-	if d.ResultLaneBits != 0 {
-		archFields = fmt.Sprintf(", resultLaneBits:%d", d.ResultLaneBits) + archFields
-	}
-	if d.ResultLane != "" {
-		resultLane := goALLCSIMDConst("result lane", d.ResultLane, map[string]string{
-			"int": "goALLCSIMDLaneInt", "uint": "goALLCSIMDLaneUint", "float": "goALLCSIMDLaneFloat",
-		})
-		archFields = fmt.Sprintf(", resultLane:%s", resultLane) + archFields
-	}
-	return fmt.Sprintf("goALLCSIMDOpInfo{lowering:%s, lane:%s, laneBits:%d%s}", lowering, lane, d.LaneBits, archFields)
 }
 
 func genOp() {
@@ -735,34 +583,8 @@ func genOp() {
 	}
 	fmt.Fprintln(w, "}")
 
-	type simdDescriptor struct {
-		op      string
-		encoded string
-	}
-	var simdDescriptors []simdDescriptor
-	for _, a := range archs {
-		for _, v := range a.ops {
-			if v.simd != "" {
-				simdDescriptors = append(simdDescriptors, simdDescriptor{"Op" + a.Name() + v.name, v.simd})
-			}
-		}
-	}
-	if len(simdDescriptors) >= 1<<16 {
-		log.Fatalf("too many GoALLC SIMD descriptors: %d", len(simdDescriptors))
-	}
-	fmt.Fprintln(w, "var goALLCSIMDOpcodeIndex = [...]uint16{")
-	for i, d := range simdDescriptors {
-		fmt.Fprintf(w, "%s:%d,\n", d.op, i+1)
-	}
-	fmt.Fprintln(w, "}")
-	fmt.Fprintln(w, "var goALLCSIMDOpTable = [...]goALLCSIMDOpInfo{{},")
-	for _, d := range simdDescriptors {
-		fmt.Fprintf(w, "%s,\n", goALLCSIMDOpLiteral(d.encoded))
-	}
-	fmt.Fprintln(w, "}")
-
-	fmt.Fprintln(w, "func (o Op) Asm() obj.As {return opcodeTable[o].asm}")
-	fmt.Fprintln(w, "func (o Op) Scale() int16 {return int16(opcodeTable[o].scale)}")
+	fmt.Fprintf(w, "func (o Op) Asm() obj.As {return %s[o].%s}\n", simpleTitle("opcodeTable"), "asm")
+	fmt.Fprintf(w, "func (o Op) Scale() int16 {return int16(%s[o].%s)}\n", simpleTitle("opcodeTable"), "scale")
 
 	// generate op string method
 	fmt.Fprintf(w, "func (o Op) String() string {return %s[o].%s }\n", simpleTitle("opcodeTable"), simpleTitle("name"))

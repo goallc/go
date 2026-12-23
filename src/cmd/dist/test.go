@@ -533,6 +533,9 @@ func (opts *goTest) buildArgs(t *tester) (build, run, pkgs, testFlags []string, 
 	if opts.cpu != "" {
 		run = append(run, "-cpu="+opts.cpu)
 	}
+	if opts.parallel > 0 {
+		build = append(build, "-p="+strconv.Itoa(opts.parallel))
+	}
 	skip := opts.skip
 	for _, pkg := range opts.packages() {
 		if known := llvmSkipPattern(pkg); known != "" {

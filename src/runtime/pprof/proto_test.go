@@ -81,12 +81,19 @@ func f1() {
 	// The synthetic profiles below use offsets up to three bytes from entry.
 	// Keep observable work so recursion cannot become a two-byte jump loop.
 	runtime.Gosched()
+	// On Wasm, each call advances the PC by 1; two calls give at
+	// least PCs 0..2 so f1+2 symbolizes.
+	f1()
 	f1()
 }
 
 //go:noinline
 func f2() {
 	runtime.Gosched()
+	// On Wasm, each call advances the PC by 1; three calls give at
+	// least PCs 0..3 so f2+3 symbolizes.
+	f2()
+	f2()
 	f2()
 }
 

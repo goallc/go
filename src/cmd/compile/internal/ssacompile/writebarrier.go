@@ -5,6 +5,7 @@
 package ssacompile
 
 import (
+	"cmd/compile/internal/base"
 	"internal/buildcfg"
 
 	"cmd/compile/internal/reflectdata"
@@ -154,6 +155,7 @@ func needWBdst(ptr, mem *ssa.Value, zeroes map[ssa.ID]ssa.ZeroRegion) bool {
 // A sequence of WB stores for many pointer fields of a single type will
 // be emitted together, with a single branch.
 func writebarrier(f *ssa.Func) {
+	deferScalarWB := base.Flag.EnableLLVM && !buildcfg.Experiment.CgoCheck2
 	if !f.Fe.UseWriteBarrier() {
 		return
 	}
@@ -182,6 +184,22 @@ func writebarrier(f *ssa.Func) {
 					switch v.Op {
 					case ssaop.OpStore:
 						v.Op = ssaop.OpStoreWB
+						if deferScalarWB {
+							if f.LLVMWriteBarrierFlags == nil {
+								f.LLVMWriteBarrierFlags = make(map[ssa.ID]uint8)
+							}
+							var flags uint8
+							if !needWBdst(v.Args[0], v.Args[2], zeroes) {
+								flags |= 1
+							}
+							if !needWBsrc(v.Args[1]) {
+								flags |= 2
+							}
+							f.LLVMWriteBarrierFlags[v.ID] = flags
+							f.Fe.Func().SetWBPos(v.Pos)
+							continue
+						}
+
 					case ssaop.OpMove:
 						v.Op = ssaop.OpMoveWB
 					case ssaop.OpZero:
@@ -233,6 +251,15 @@ func writebarrier(f *ssa.Func) {
 	FindSeq:
 		for i := len(values) - 1; i >= 0; i-- {
 			w := values[i]
+			// A deferred scalar store is a memory boundary for bulk barriers.
+			// In particular, a move may consume a pointer written by this store.
+			if deferScalarWB && w.Op == ssaop.OpStoreWB {
+				if last != nil {
+					break FindSeq
+				}
+				continue
+			}
+
 			switch w.Op {
 			case ssaop.OpStoreWB, ssaop.OpMoveWB, ssaop.OpZeroWB:
 				start = i

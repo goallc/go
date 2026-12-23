@@ -29,7 +29,7 @@ the pass and bindings; MSVC libraries are not interchangeable with this ABI.
 From an isolated Go checkout:
 
 ```sh
-printf 'go1.27.4-goallc.%s\n' "$(git rev-parse --short=12 HEAD)" > VERSION
+printf 'go1.28rc1-goallc.%s\n' "$(git rev-parse --short=12 HEAD)" > VERSION
 cd src
 ./make.bash -llvm-dir=/absolute/payload -llvm-version=23 -llvm-link=static
 cd ..

@@ -6,20 +6,21 @@ package ssa
 
 import (
 	"cmd/compile/internal/base"
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 )
 
-// llvmDirectIfacePass exposes the single pointer word of direct-interface
+// LLVMDirectIfacePass exposes the single pointer word of direct-interface
 // aggregates before LLVM emission. The normal Go pipeline performs these
 // rewrites later, after LLVM has already consumed the generic SSA.
-func llvmDirectIfacePass(f *Func) {
+func LLVMDirectIfacePass(f *Func, rewrite func(*Value) bool) {
 	if !base.Flag.EnableLLVM {
 		return
 	}
 
 	for _, b := range f.Blocks {
 		for _, v := range b.Values {
-			if v.Op != OpIMake || len(v.Args) != 2 {
+			if v.Op != ssaop.OpIMake || len(v.Args) != 2 {
 				continue
 			}
 			data := v.Args[1]
@@ -32,14 +33,14 @@ func llvmDirectIfacePass(f *Func) {
 
 			// Reuse the existing generic aggregate-load rule. It exposes a
 			// StructMake or ArrayMake1 whose pointer-y operand can be used
-			// directly without manufacturing the OpCopy expected by the full
+			// directly without manufacturing the ssaop.OpCopy expected by the full
 			// generic rewrite driver.
-			if data.Op == OpLoad {
-				if !rewriteValuegeneric_OpLoad(data) {
+			if data.Op == ssaop.OpLoad {
+				if !rewrite(data) {
 					v.Fatalf("direct interface load %s was not normalized by the generic rewrite", data.LongString())
 				}
 			}
-			for data.Op == OpStructMake || data.Op == OpArrayMake1 {
+			for data.Op == ssaop.OpStructMake || data.Op == ssaop.OpArrayMake1 {
 				var next *Value
 				for _, arg := range data.Args {
 					if arg.Type.Size() != 0 {
@@ -67,14 +68,14 @@ func llvmDirectIfacePass(f *Func) {
 	// aggregate Go type whose physical IData representation is one pointer.
 	for _, b := range f.Blocks {
 		for _, v := range b.Values {
-			if len(v.Args) != 1 || v.Args[0].Op != OpIData {
+			if len(v.Args) != 1 || v.Args[0].Op != ssaop.OpIData {
 				continue
 			}
 			switch v.Op {
-			case OpStructSelect:
-				rewriteValuegeneric_OpStructSelect(v)
-			case OpArraySelect:
-				rewriteValuegeneric_OpArraySelect(v)
+			case ssaop.OpStructSelect:
+				rewrite(v)
+			case ssaop.OpArraySelect:
+				rewrite(v)
 			}
 		}
 	}
@@ -98,12 +99,12 @@ func llvmDirectIfacePointer(use, data *Value) *Value {
 			if field < 0 {
 				use.Fatalf("direct interface struct %v has no non-zero field", t)
 			}
-			data = use.Block.NewValue1I(use.Pos.WithNotStmt(), OpStructSelect, t.FieldType(field), int64(field), data)
+			data = use.Block.NewValue1I(use.Pos.WithNotStmt(), ssaop.OpStructSelect, t.FieldType(field), int64(field), data)
 		case types.TARRAY:
 			if t.NumElem() != 1 {
 				use.Fatalf("direct interface array %v has %d elements", t, t.NumElem())
 			}
-			data = use.Block.NewValue1I(use.Pos.WithNotStmt(), OpArraySelect, t.Elem(), 0, data)
+			data = use.Block.NewValue1I(use.Pos.WithNotStmt(), ssaop.OpArraySelect, t.Elem(), 0, data)
 		default:
 			use.Fatalf("direct interface data %v has no pointer-shaped SSA representation", t)
 		}

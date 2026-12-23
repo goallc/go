@@ -1,7 +1,6 @@
 !sum
 # Float <-> Int conversions
 - go: "ConvertToInt32"
-  llvmLowering: convert-float
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
@@ -10,7 +9,6 @@
     // If a converted result cannot be represented in int32, an implementation-defined
     // architecture-specific value is returned.
 - go: "ConvertToUint32"
-  llvmLowering: convert-float
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
@@ -19,7 +17,6 @@
     // If a converted result cannot be represented in uint32, an implementation-defined
     // architecture-specific value is returned.
 - go: "ConvertToInt64"
-  llvmLowering: convert-float
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
@@ -28,7 +25,6 @@
     // If a converted result cannot be represented in int64, an implementation-defined
     // architecture-specific value is returned.
 - go: "ConvertToUint64"
-  llvmLowering: convert-float
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
@@ -37,33 +33,23 @@
     // If a converted result cannot be represented in uint64, an implementation-defined
     // architecture-specific value is returned.
 - go: "ConvertToFloat32" # Also float64 -> float32
-  llvmLowering: convert-float
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME converts element values to float32.
 - go: "ConvertToFloat64" # Also float32 -> float64
-  llvmLowering: convert-float
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME converts element values to float64.
-- go: "ConvertLo2ToFloat64"
-  llvmLowering: convert-float
-  commutative: false
-  regexpTag: "convert"
-  documentation: !string |-
-    // NAME converts low-indexed float32 element values to float64.
 
 # Int <-> Int conversions
 - go: "TruncToInt8"
-  llvmLowering: truncate-integer
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME truncates element values to int8.
 - go: "SaturateToInt8"
-  llvmLowering: saturate-integer
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
@@ -76,61 +62,46 @@
     // saturation and packs them into the low and high halves of the result
     // (of each 128-bit group, for Grouped).
 - go: "ExtendToInt16(Concat)?"
-  llvmLowering: extend-integer
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME sign-extends element values to int16.
 - go: "TruncToInt16(Concat)?"
-  llvmLowering: truncate-integer
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME truncates element values to int16.
-- go: "SaturateToInt16"
-  llvmLowering: saturate-integer
-  commutative: false
-  regexpTag: "convert"
-  documentation: !string |-
-    // NAME converts element values to int16 with signed saturation.
-- go: "SaturateToInt16Concat(Grouped)?"
-  llvmLowering: saturate-integer-pack128
+- go: "(Concat)?SaturateToInt16(Grouped)?"
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME converts element values to int16 with signed saturation.
 - go: "ExtendToInt32"
-  llvmLowering: extend-integer
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME sign-extends element values to int32.
 - go: "TruncToInt32"
-  llvmLowering: truncate-integer
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME truncates element values to int32.
 - go: "SaturateToInt32"
-  llvmLowering: saturate-integer
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME converts element values to int32 with signed saturation.
 - go: "ExtendToInt64"
-  llvmLowering: extend-integer
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME sign-extends element values to int64.
 - go: "TruncToUint8"
-  llvmLowering: truncate-integer
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME truncates element values to uint8.
 - go: "SaturateToUint8"
-  llvmLowering: saturate-integer
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
@@ -143,153 +114,50 @@
     // saturation and packs them into the low and high halves of the result
     // (of each 128-bit group, for Grouped).
 - go: "ExtendToUint16(Concat)?"
-  llvmLowering: extend-integer
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME zero-extends element values to uint16.
 - go: "TruncToUint16(Concat)?"
-  llvmLowering: truncate-integer
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME truncates element values to uint16.
-- go: "SaturateToUint16"
-  llvmLowering: saturate-integer
-  commutative: false
-  regexpTag: "convert"
-  documentation: !string |-
-    // NAME converts element values to uint16 with unsigned saturation.
-- go: "SaturateToUint16Concat(Grouped)?"
-  llvmLowering: saturate-integer-pack128
+- go: "(Concat)?SaturateToUint16(Grouped)?"
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
     // NAME converts element values to uint16 with unsigned saturation.
 - go: "ExtendToUint32"
-  llvmLowering: extend-integer
   regexpTag: "convert"
   commutative: false
   documentation: !string |-
     // NAME zero-extends element values to uint32.
 - go: "TruncToUint32"
-  llvmLowering: truncate-integer
   regexpTag: "convert"
   commutative: false
   documentation: !string |-
     // NAME truncates element values to uint32.
 - go: "SaturateToUint32"
-  llvmLowering: saturate-integer
   regexpTag: "convert"
   commutative: false
   documentation: !string |-
     // NAME converts element values to uint32 with unsigned saturation.
 - go: "ExtendToUint64"
-  llvmLowering: extend-integer
   regexpTag: "convert"
   commutative: false
   documentation: !string |-
     // NAME zero-extends element values to uint64.
-# low-part only Int <-> Int conversions
-- go: ExtendLo8ToUint16
-  llvmLowering: extend-integer
+# Internal 2:1 narrowing conversions, used under a feature check.
+- go: "truncToUint(8|16|32)"
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
-    // NAME zero-extends 8 lowest vector element values to uint16.
-- go: ExtendLo8ToInt16
-  llvmLowering: extend-integer
+    // NAME truncates element values, storing the results in the low half of
+    // the result and zeroing the rest.
+- go: "saturateTo(Int|Uint)(8|16|32)"
   commutative: false
   regexpTag: "convert"
   documentation: !string |-
-    // NAME sign-extends 8 lowest vector element values to int16.
-- go: ExtendLo4ToUint32
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME zero-extends 4 lowest vector element values to uint32.
-- go: ExtendLo4ToInt32
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME sign-extends 4 lowest vector element values to int32.
-- go: ExtendLo2ToUint64
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME zero-extends 2 lowest vector element values to uint64.
-- go: ExtendLo2ToInt64
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME sign-extends 2 lowest vector element values to int64.
-- go: ExtendLo2ToUint64
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME zero-extends 2 lowest vector element values to uint64.
-- go: ExtendLo4ToUint64
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME zero-extends 4 lowest vector element values to uint64.
-- go: ExtendLo2ToInt64
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME sign-extends 2 lowest vector element values to int64.
-- go: ExtendLo4ToInt64
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME sign-extends 4 lowest vector element values to int64.
-- go: ExtendLo4ToUint32
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME zero-extends 4 lowest vector element values to uint32.
-- go: ExtendLo8ToUint32
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME zero-extends 8 lowest vector element values to uint32.
-- go: ExtendLo4ToInt32
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME sign-extends 4 lowest vector element values to int32.
-- go: ExtendLo8ToInt32
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME sign-extends 8 lowest vector element values to int32.
-- go: ExtendLo2ToUint64
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME zero-extends 2 lowest vector element values to uint64.
-- go: ExtendLo4ToUint64
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME zero-extends 4 lowest vector element values to uint64.
-- go: ExtendLo8ToUint64
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME zero-extends 8 lowest vector element values to uint64.
-- go: ExtendLo2ToInt64
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME sign-extends 2 lowest vector element values to int64.
-- go: ExtendLo4ToInt64
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME sign-extends 4 lowest vector element values to int64.
-- go: ExtendLo8ToInt64
-  llvmLowering: extend-integer
-  commutative: false
-  documentation: !string |-
-    // NAME sign-extends 8 lowest vector element values to int64.
+    // NAME converts element values with saturation, storing the results in
+    // the low half of the result and zeroing the rest.

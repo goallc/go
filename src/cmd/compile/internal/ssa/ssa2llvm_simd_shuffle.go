@@ -20,6 +20,13 @@ func (lfc *LLVMFuncContext) simdStaticShuffle(v *Value, info goALLCSIMDOpInfo, l
 	y := llvm.ConstNull(x.Type())
 	indices := make([]uint64, resultLanes)
 	switch info.lowering {
+	case goALLCSIMDLowerEnlarge:
+		if len(v.Args) != 1 || resultLanes != 2*lanes {
+			v.Fatalf("%s has invalid enlarge shape", v.Op)
+		}
+		for i := range indices {
+			indices[i] = uint64(i)
+		}
 	case goALLCSIMDLowerGetLow, goALLCSIMDLowerGetHigh:
 		if len(v.Args) != 1 || resultLanes*2 != lanes {
 			v.Fatalf("%s has invalid half extraction shape", v.Op)

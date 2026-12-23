@@ -5,6 +5,7 @@
 package ssacompile
 
 import (
+	"cmd/compile/internal/ssa/rewrite/generic"
 	"fmt"
 	"hash/crc32"
 	"internal/buildcfg"
@@ -81,6 +82,9 @@ func (_ Compiler) Compile(f *ssa.Func, htmlWriter ssa.HTMLWriter) {
 	// functions
 	var p ssa.Pass
 	for _, p = range passes {
+		if base.Flag.EnableLLVM && p.NativeOnly || !base.Flag.EnableLLVM && p.LLVMOnly {
+			continue
+		}
 		if !f.Config.Optimize && !p.Required || p.Disabled {
 			continue
 		}
@@ -153,6 +157,9 @@ func (_ Compiler) Compile(f *ssa.Func, htmlWriter ssa.HTMLWriter) {
 		}
 		if checkEnabled {
 			checkFunc(f)
+		}
+		if p.Name == "llvm" {
+			break
 		}
 	}
 
@@ -431,27 +438,33 @@ var passes = [...]ssa.Pass{
 	{Name: "middle opt", Fn: opt, Required: true},
 	{Name: "known bits", Fn: ssa.KnownBits},
 	{Name: "early fuse", Fn: fuseEarly},
-	{Name: "expand calls", Fn: expandCalls, Required: true},
+	{Name: "expand calls", NativeOnly: true, Fn: expandCalls, Required: true},
 	{Name: "decompose builtin", Fn: postExpandCallsDecompose, Required: true},
 	{Name: "decompose deadcode", Fn: deadcode}, // dead uses of a local's address left by earlier passes would otherwise disqualify it in decompose addr and mem2reg
 	{Name: "decompose addr", Fn: decomposeAddr},
 	{Name: "mem2reg", Fn: mem2reg},
 	{Name: "ptr stats", Fn: ptrStats},
 	{Name: "softfloat", Fn: softfloat, Required: true},
-	{Name: "branchelim", Fn: branchelim},
+	{Name: "branchelim", NativeOnly: true, Fn: branchelim},
 	{Name: "late opt", Fn: opt, Required: true},
-	{Name: "dead auto elim", Fn: elimDeadAutosGeneric},
+	{Name: "dead auto elim", NativeOnly: true, Fn: elimDeadAutosGeneric},
 	{Name: "sccp", Fn: sccp},
 	{Name: "generic deadcode", Fn: deadcode, Required: true}, // remove dead stores, which otherwise mess up store chain
 	{Name: "late fuse", Fn: fuseLate},
 	{Name: "check bce", Fn: checkbce},
 	{Name: "dse", Fn: dse},
-	{Name: "memcombine", Fn: memcombine},
+	{Name: "memcombine", NativeOnly: true, Fn: memcombine},
 	{Name: "writebarrier", Fn: writebarrier, Required: true}, // expand write barrier ops
-	{Name: "insert resched checks", Fn: insertLoopReschedChecks,
+	{Name: "insert resched checks", NativeOnly: true, Fn: insertLoopReschedChecks,
 		Disabled: !buildcfg.Experiment.PreemptibleLoops}, // insert resched checks in loops.
 	{Name: "cpufeatures", Fn: cpufeatures, Required: buildcfg.Experiment.SIMDStable, Disabled: !buildcfg.Experiment.SIMDStable},
 	{Name: "fold cpu features", Fn: foldCPUFeatures},
+	// LLVM consumes generic SSA before target-specific lowering.
+	{Name: "llvm dead auto elim", Fn: elimDeadAutosGeneric, LLVMOnly: true},
+	{Name: "llvm direct iface", Fn: func(f *ssa.Func) { ssa.LLVMDirectIfacePass(f, generic.RewriteValue) }, Required: true, LLVMOnly: true},
+	{Name: "llvm late cse", Fn: cse, LLVMOnly: true},
+	{Name: "llvm deadcode", Fn: deadcode, Required: true, LLVMOnly: true},
+	{Name: "llvm", Fn: func(f *ssa.Func) { ssa.LLVMCompile(f, storeOrder, checkEnabled) }, Required: true, LLVMOnly: true},
 	{Name: "rewrite tern", Fn: rewriteTern, Required: false, Disabled: !buildcfg.Experiment.SIMDStable},
 	{Name: "simd enlarge", Fn: simdEnlarge, Required: false, Disabled: !buildcfg.Experiment.SIMDStable},
 	{Name: "lower", Fn: lower, Required: true},

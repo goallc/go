@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"math/bits"
 	"testing"
@@ -20,28 +21,28 @@ func TestLLVMGeneratedSIMDLogic(t *testing.T) {
 	oldTypes, oldModule := type2lTypes, CurrentModule
 	type2lTypes = make(map[*types.Type]llvm.Type)
 	defer func() { type2lTypes, CurrentModule = oldTypes, oldModule }()
-	for _, op := range []Op{
-		OpternInt32x4, OpternInt32x8, OpternInt32x16,
-		OpternInt64x2, OpternInt64x4, OpternInt64x8,
-		OpternUint32x4, OpternUint32x8, OpternUint32x16,
-		OpternUint64x2, OpternUint64x4, OpternUint64x8,
-		OpbitSelectInt8x16, OpbitSelectNotInt8x16,
-		OpblendInt8x16, OpblendInt8x32,
+	for _, op := range []ssaop.Op{
+		ssaop.OpternInt32x4, ssaop.OpternInt32x8, ssaop.OpternInt32x16,
+		ssaop.OpternInt64x2, ssaop.OpternInt64x4, ssaop.OpternInt64x8,
+		ssaop.OpternUint32x4, ssaop.OpternUint32x8, ssaop.OpternUint32x16,
+		ssaop.OpternUint64x2, ssaop.OpternUint64x4, ssaop.OpternUint64x8,
+		ssaop.OpbitSelectInt8x16, ssaop.OpbitSelectNotInt8x16,
+		ssaop.OpIfElse8,
 	} {
 		t.Run(op.String(), func(t *testing.T) {
 			info, _ := goALLCSIMDInfo(op)
 			laneBits := int(info.laneBits)
 			width := 128
 			switch op {
-			case OpternInt32x8, OpternInt64x4, OpternUint32x8, OpternUint64x4, OpblendInt8x32:
+			case ssaop.OpternInt32x8, ssaop.OpternInt64x4, ssaop.OpternUint32x8, ssaop.OpternUint64x4:
 				width = 256
-			case OpternInt32x16, OpternInt64x8, OpternUint32x16, OpternUint64x8:
+			case ssaop.OpternInt32x16, ssaop.OpternInt64x8, ssaop.OpternUint32x16, ssaop.OpternUint64x8:
 				width = 512
 			}
 			lanes := width / laneBits
 			carrier := map[int]*types.Type{128: types.TypeVec128, 256: types.TypeVec256, 512: types.TypeVec512}[width]
 			arch := "amd64"
-			if op == OpbitSelectInt8x16 || op == OpbitSelectNotInt8x16 {
+			if op == ssaop.OpbitSelectInt8x16 || op == ssaop.OpbitSelectNotInt8x16 {
 				arch = "arm64"
 			}
 			module := GlobalCtxt.NewModule("logic")
@@ -52,7 +53,7 @@ func TestLLVMGeneratedSIMDLogic(t *testing.T) {
 			vec := llvm.VectorType(GlobalCtxt.IntType(laneBits), lanes)
 			fn := llvm.AddFunction(module, "logic", llvm.FunctionType(vec, nil, false))
 			builder.SetInsertPointAtEnd(llvm.AddBasicBlock(fn, "entry"))
-			args := []*Value{{ID: 1, Op: OpArg, Type: carrier}, {ID: 2, Op: OpArg, Type: carrier}, {ID: 3, Op: OpArg, Type: carrier}}
+			args := []*Value{{ID: 1, Op: ssaop.OpArg, Type: carrier}, {ID: 2, Op: ssaop.OpArg, Type: carrier}, {ID: 3, Op: ssaop.OpArg, Type: carrier}}
 			values := [3][]uint64{}
 			mapped := map[ID]llvm.Value{}
 			for j, pattern := range []uint64{0xf0f0f0f0f0f0f0f0, 0xcccccccccccccccc, 0xaaaaaaaaaaaaaaaa} {
@@ -75,7 +76,7 @@ func TestLLVMGeneratedSIMDLogic(t *testing.T) {
 					mapped[3] = llvm.ConstBitCast(llvm.ConstVector(masks, false), getLLVMType(carrier))
 				}
 				ctx := &LLVMFuncContext{
-					F:           &Func{Config: &Config{arch: arch}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}},
+					F:           &Func{Config: &Config{Arch: arch}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}},
 					CPUFeatures: &llvmCPUFeaturePlan{floor: info.archInfo(arch).cpuProfile},
 					Vs:          mapped, b: builder,
 				}
@@ -86,14 +87,14 @@ func TestLLVMGeneratedSIMDLogic(t *testing.T) {
 					x, y, z := values[0][i], values[1][i], values[2][i]
 					var want uint64
 					switch op {
-					case OpbitSelectInt8x16:
+					case ssaop.OpbitSelectInt8x16:
 						want = x&z | y&^z
-					case OpbitSelectNotInt8x16:
+					case ssaop.OpbitSelectNotInt8x16:
 						want = y&z | x&^z
-					case OpblendInt8x16, OpblendInt8x32:
-						want = x
-						if z&128 != 0 {
-							want = y
+					case ssaop.OpIfElse8:
+						want = z
+						if y&128 != 0 {
+							want = x
 						}
 					default:
 						for bit := range laneBits {

@@ -8,6 +8,8 @@ package ssa
 
 import (
 	"cmd/compile/internal/ir"
+	"cmd/compile/internal/ssa/block"
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"cmd/internal/obj"
 	"internal/buildcfg"
@@ -104,7 +106,7 @@ func llvmMidwaySIMDFeatureFloor(f *Func) (string, bool) {
 // two contracts distinct. This is a precondition, not a new runtime dispatch
 // request: the frontend adds the corresponding LLVM target features directly.
 func llvmSIMDFeatureFloor(f *Func) string {
-	if f.Config.arch != "amd64" {
+	if f.Config.Arch != "amd64" {
 		return ""
 	}
 	if floor, midway := llvmMidwaySIMDFeatureFloor(f); midway {
@@ -210,12 +212,12 @@ func llvmCPUProfileSupplies(profile, required string) bool {
 // llvmCPUFeatureGuard recognizes the enabled successor of an ordinary
 // internal/cpu feature test, without changing native CPU analysis policy.
 func llvmCPUFeatureGuard(b *Block, arch string) (profile string, enabled int) {
-	if b.Kind != BlockIf || b.Controls[0] == nil || b.Controls[1] != nil || len(b.Succs) != 2 {
+	if b.Kind != block.BlockIf || b.Controls[0] == nil || b.Controls[1] != nil || len(b.Succs) != 2 {
 		return "", -1
 	}
 	condition := b.Controls[0]
 	taken := 0
-	if condition.Op == OpNot {
+	if condition.Op == ssaop.OpNot {
 		if len(condition.Args) != 1 {
 			return "", -1
 		}
@@ -236,7 +238,7 @@ func llvmCPUFeatureGuard(b *Block, arch string) (profile string, enabled int) {
 func llvmCPUFeatureGuardProfiles(f *Func, v *Value, required string) []string {
 	sdom := f.Sdom()
 	for b := sdom.Parent(v.Block); b != nil; b = sdom.Parent(b) {
-		profile, taken := llvmCPUFeatureGuard(b, f.Config.arch)
+		profile, taken := llvmCPUFeatureGuard(b, f.Config.Arch)
 		if taken < 0 || !llvmCPUProfileSupplies(profile, required) {
 			continue
 		}
@@ -284,7 +286,7 @@ func llvmCPUFeatureGuardProfiles(f *Func, v *Value, required string) []string {
 		seen[current] = true
 		for _, pred := range b.Preds {
 			missing := current.missing
-			profile, taken := llvmCPUFeatureGuard(pred.Block(), f.Config.arch)
+			profile, taken := llvmCPUFeatureGuard(pred.Block(), f.Config.Arch)
 			if taken == pred.Index() {
 				if caps := llvmCPUProfileByName(profile).capabilities; caps&missing != 0 {
 					profiles[profile] = true
@@ -307,10 +309,10 @@ func llvmCPUFeatureGuardProfiles(f *Func, v *Value, required string) []string {
 
 func llvmCallAux(v *Value) *AuxCall {
 	switch v.Op {
-	case OpStaticCall, OpStaticLECall, OpTailLECall,
-		OpClosureCall, OpClosureLECall,
-		OpInterCall, OpInterLECall, OpTailLECallInter:
-		return auxToCall(v.Aux)
+	case ssaop.OpStaticCall, ssaop.OpStaticLECall, ssaop.OpTailLECall,
+		ssaop.OpClosureCall, ssaop.OpClosureLECall,
+		ssaop.OpInterCall, ssaop.OpInterLECall, ssaop.OpTailLECallInter:
+		return AuxToCall(v.Aux)
 	}
 	return nil
 }
@@ -382,14 +384,14 @@ func llvmPlanCPUFeatures(f *Func) *llvmCPUFeaturePlan {
 			// Go already supplies hardware/fallback feature checks for
 			// scalar and atomic intrinsics. Collect all of them before
 			// marking source loads, independently of block storage order.
-			if name, selective := llvmCPUFeatureGuardValue(v, f.Config.arch); name != "" {
+			if name, selective := llvmCPUFeatureGuardValue(v, f.Config.Arch); name != "" {
 				guards = append(guards, guardValue{v.ID, name, selective})
-				if !selective && !llvmCPUProfileCoveredByBaseline(f.Config.arch, name) {
+				if !selective && !llvmCPUProfileCoveredByBaseline(f.Config.Arch, name) {
 					selected[name] = true
 				}
 			}
-			profile := llvmCPURequirement(v, f.Config.arch)
-			if profile == "" || llvmCPUProfileCoveredByBaseline(f.Config.arch, profile) || llvmCPUProfileSupplies(plan.floor, profile) {
+			profile := llvmCPURequirement(v, f.Config.Arch)
+			if profile == "" || llvmCPUProfileCoveredByBaseline(f.Config.Arch, profile) || llvmCPUProfileSupplies(plan.floor, profile) {
 				continue
 			}
 			pending = append(pending, requirement{value: v, profile: profile})
@@ -457,16 +459,16 @@ func llvmCPUFieldProfile(arch, field string) string {
 // are marked only for selected predicates; compiler-generated scalar/atomic
 // guard loads retain their unconditional marker behavior.
 func llvmCPUFeatureGuardValue(v *Value, arch string) (profile string, selective bool) {
-	if v.Op == OpHasCPUFeature && arch == "amd64" {
+	if v.Op == ssaop.OpHasCPUFeature && arch == "amd64" {
 		if sym, ok := v.Aux.(*obj.LSym); ok {
 			return llvmCPUProfileByRuntimeGuard(arch, sym.Name), false
 		}
 	}
-	if v.Op == OpLoad {
+	if v.Op == ssaop.OpLoad {
 		if profile := llvmCPUFieldProfile(arch, llvmCPUFeatureField(v, arch)); profile != "" {
 			return profile, true
 		}
-		if len(v.Args) != 0 && v.Args[0].Op == OpAddr {
+		if len(v.Args) != 0 && v.Args[0].Op == ssaop.OpAddr {
 			if sym, ok := v.Args[0].Aux.(*obj.LSym); ok {
 				if profile := llvmCPUProfileByRuntimeGuard(arch, sym.Name); profile != "" {
 					return profile, false
@@ -522,4 +524,36 @@ func (lfc *LLVMFuncContext) finishCPUFeatures() {
 		llvmGoDataRef(ir.Syms.GoALLCCPUFeatures)
 		lfc.LF.AddTargetDependentFunctionAttr(goCPUMultiversionAttr, strings.Join(profiles, ","))
 	}
+}
+
+func cpuFeatureField(v *Value, symbol string) string {
+	if v == nil || v.Op != ssaop.OpLoad || len(v.Args) == 0 {
+		return ""
+	}
+	offPtr := v.Args[0]
+	if offPtr.Op != ssaop.OpOffPtr || len(offPtr.Args) == 0 {
+		return ""
+	}
+	addr := offPtr.Args[0]
+	if addr.Op != ssaop.OpAddr || len(addr.Args) == 0 || addr.Args[0].Op != ssaop.OpSB {
+		return ""
+	}
+	sym, ok := addr.Aux.(*obj.LSym)
+	if !ok || sym.Name != symbol {
+		return ""
+	}
+	t := addr.Type
+	if !t.IsPtr() {
+		v.Fatalf("The symbol %s is not a pointer, found %v instead", sym.Name, t)
+	}
+	t = t.Elem()
+	if !t.IsStruct() {
+		v.Fatalf("The referent of symbol %s is not a struct, found %v instead", sym.Name, t)
+	}
+	for _, field := range t.Fields() {
+		if offPtr.AuxInt == field.Offset && field.Sym != nil {
+			return field.Sym.Name
+		}
+	}
+	return ""
 }

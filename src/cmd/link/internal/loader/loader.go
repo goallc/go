@@ -460,7 +460,7 @@ func (st *loadState) addSym(name string, ver int, r *oReader, li uint32, kind in
 	oldsym := oldr.Sym(oldli)
 	// Preserve strict duplicate diagnostics even when a BSS declaration is
 	// resolved to a TEXT definition below.
-	if osym.Dupok() && oldsym.Dupok() && l.flags&FlagStrictDups != 0 {
+	if osym.Dupok() && oldsym.Dupok() && oldsym.WeakDef() == osym.WeakDef() && l.flags&FlagStrictDups != 0 {
 		l.checkdup(name, r, li, oldi)
 	}
 	oldtyp := sym.AbiSymKindToSymKind[objabi.SymKind(oldsym.Type())]
@@ -490,7 +490,22 @@ func (st *loadState) addSym(name string, ver int, r *oReader, li uint32, kind in
 	}
 	if osym.Dupok() {
 		if oldsym.Dupok() {
-			if oldsz < sz {
+			// Two definitions that differ in weakness are expected to
+			// differ in content: the descriptor of a noalg type leaves out
+			// the type's hash and equality algorithms, and says so in its
+			// TFlag. Only report duplicates that are meant to match.
+			// A definition that is not marked weak wins over one that is,
+			// whatever their sizes. cmd/compile marks the descriptor of a
+			// noalg type weak: it describes the same type as a descriptor
+			// emitted by a package that does need the type's hash and
+			// equality algorithms, but leaves those out, so the other one
+			// has to win.
+			if oldsym.WeakDef() != osym.WeakDef() {
+				if oldsym.WeakDef() {
+					// new symbol overwrites old symbol.
+					l.objSyms[oldi] = objSym{r.objidx, li}
+				}
+			} else if oldsz < sz {
 				// new symbol overwrites old symbol.
 				l.objSyms[oldi] = objSym{r.objidx, li}
 			}

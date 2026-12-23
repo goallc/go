@@ -4,6 +4,10 @@
 
 package ssa
 
+import (
+	"cmd/compile/internal/ssa/ssaop"
+)
+
 type goALLCSIMDLowering uint8
 
 const (
@@ -89,6 +93,8 @@ const (
 	goALLCSIMDLowerFMA
 	goALLCSIMDLowerFMAAddEven
 	goALLCSIMDLowerFMAAddOdd
+	goALLCSIMDLowerPairMin
+	goALLCSIMDLowerPairMax
 	goALLCSIMDLowerPairAdd
 	goALLCSIMDLowerDotPairs
 	goALLCSIMDLowerRotateLeft
@@ -112,6 +118,8 @@ const (
 	goALLCSIMDLowerSaturateInteger
 	goALLCSIMDLowerSaturateIntegerPack128
 	goALLCSIMDLowerConvertFloat
+	goALLCSIMDLowerMinPosUnsigned
+	goALLCSIMDLowerEnlarge
 	goALLCSIMDLowerGetLow
 	goALLCSIMDLowerGetHigh
 	goALLCSIMDLowerSetLow
@@ -171,7 +179,34 @@ type goALLCSIMDOpInfo struct {
 	arm64          goALLCSIMDArchInfo
 }
 
-func goALLCSIMDInfo(op Op) (goALLCSIMDOpInfo, bool) {
+func goALLCSIMDInfo(op ssaop.Op) (goALLCSIMDOpInfo, bool) {
+	switch op {
+	case ssaop.OpconcatSaturateToUint8GroupedInt16x16:
+		return goALLCSIMDOpInfo{lowering: goALLCSIMDLowerSaturateIntegerPack128, lane: goALLCSIMDLaneInt, laneBits: 16, resultLaneBits: 8, resultLane: goALLCSIMDLaneUint, amd64: goALLCSIMDArchInfo{cpuProfile: "x86.avx2"}}, true
+	case ssaop.OpconcatSaturateToUint8Int16x8:
+		return goALLCSIMDOpInfo{lowering: goALLCSIMDLowerSaturateIntegerPack128, lane: goALLCSIMDLaneInt, laneBits: 16, resultLaneBits: 8, resultLane: goALLCSIMDLaneUint, amd64: goALLCSIMDArchInfo{cpuProfile: "x86.avx"}}, true
+	case ssaop.OpconcatSaturateToInt8GroupedInt16x16:
+		return goALLCSIMDOpInfo{lowering: goALLCSIMDLowerSaturateIntegerPack128, lane: goALLCSIMDLaneInt, laneBits: 16, resultLaneBits: 8, resultLane: goALLCSIMDLaneInt, amd64: goALLCSIMDArchInfo{cpuProfile: "x86.avx2"}}, true
+	case ssaop.OpconcatSaturateToInt8Int16x8:
+		return goALLCSIMDOpInfo{lowering: goALLCSIMDLowerSaturateIntegerPack128, lane: goALLCSIMDLaneInt, laneBits: 16, resultLaneBits: 8, resultLane: goALLCSIMDLaneInt, amd64: goALLCSIMDArchInfo{cpuProfile: "x86.avx"}}, true
+	case ssaop.OpminPosUnsignedUint16x8:
+		return goALLCSIMDOpInfo{lowering: goALLCSIMDLowerMinPosUnsigned, lane: goALLCSIMDLaneUint, laneBits: 16, amd64: goALLCSIMDArchInfo{cpuProfile: "x86.avx"}}, true
+	case ssaop.OpIfElse8, ssaop.OpMasked8:
+		return goALLCSIMDOpInfo{lowering: goALLCSIMDLowerBlendMasked, lane: goALLCSIMDLaneUint, laneBits: 8}, true
+	case ssaop.OpIfElse16, ssaop.OpMasked16:
+		return goALLCSIMDOpInfo{lowering: goALLCSIMDLowerBlendMasked, lane: goALLCSIMDLaneUint, laneBits: 16}, true
+	case ssaop.OpIfElse32, ssaop.OpMasked32:
+		return goALLCSIMDOpInfo{lowering: goALLCSIMDLowerBlendMasked, lane: goALLCSIMDLaneUint, laneBits: 32}, true
+	case ssaop.OpIfElse64, ssaop.OpMasked64:
+		return goALLCSIMDOpInfo{lowering: goALLCSIMDLowerBlendMasked, lane: goALLCSIMDLaneUint, laneBits: 64}, true
+	case ssaop.OpIfElseFloat32, ssaop.OpMaskedFloat32:
+		return goALLCSIMDOpInfo{lowering: goALLCSIMDLowerBlendMasked, lane: goALLCSIMDLaneUint, laneBits: 32}, true
+	case ssaop.OpIfElseFloat64, ssaop.OpMaskedFloat64:
+		return goALLCSIMDOpInfo{lowering: goALLCSIMDLowerBlendMasked, lane: goALLCSIMDLaneUint, laneBits: 64}, true
+	}
+	if op == ssaop.OpcarrylessMultiplyWidenLoUint8x16 {
+		return goALLCSIMDOpInfo{lowering: goALLCSIMDLowerCarrylessMulWidenLow, lane: goALLCSIMDLaneUint, laneBits: 8}, true
+	}
 	if op < 0 || int(op) >= len(goALLCSIMDOpcodeIndex) {
 		return goALLCSIMDOpInfo{}, false
 	}

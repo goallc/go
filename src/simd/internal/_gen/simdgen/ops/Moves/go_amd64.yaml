@@ -725,8 +725,7 @@
   - go: $t
 
 - go: blend
-  asm: VPBLENDVB
-  llvmLowering: blend-bytes
+  asm: VPBLENDVB|VBLENDVP[SD]
   zeroing: false
   in:
   - &v
@@ -744,7 +743,6 @@
 # For AVX512
 - go: blend
   asm: VPBLENDM[BWDQ]
-  llvmLowering: blend-masked
   zeroing: false
   in:
   - &v

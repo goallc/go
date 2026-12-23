@@ -47,6 +47,7 @@ func TestStdlib(t *testing.T) {
 	}
 
 	testenv.MustHaveGoBuild(t)
+	t.Parallel()
 	ctxt := stdlibBuildContext(t)
 
 	// Collect non-test files.

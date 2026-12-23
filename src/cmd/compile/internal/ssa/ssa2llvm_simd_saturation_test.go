@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"fmt"
 	"strings"
@@ -20,57 +21,69 @@ func TestLLVMGeneratedSIMDSaturatingConversions(t *testing.T) {
 	type2lTypes = make(map[*types.Type]llvm.Type)
 	defer func() { type2lTypes, CurrentModule = oldTypes, oldModule }()
 	tests := []struct {
-		op                                        Op
+		op                                        ssaop.Op
 		inBits, inLanes, outBits, outLanes, arity int
 		signedIn, signedOut                       bool
 	}{
-		{OpSaturateToInt8Int16x8, 16, 8, 8, 16, 1, true, true},
-		{OpSaturateToInt8Int16x16, 16, 16, 8, 16, 1, true, true},
-		{OpSaturateToInt8Int16x32, 16, 32, 8, 32, 1, true, true},
-		{OpSaturateToInt8Int32x4, 32, 4, 8, 16, 1, true, true},
-		{OpSaturateToInt8Int32x8, 32, 8, 8, 16, 1, true, true},
-		{OpSaturateToInt8Int32x16, 32, 16, 8, 16, 1, true, true},
-		{OpSaturateToInt8Int64x2, 64, 2, 8, 16, 1, true, true},
-		{OpSaturateToInt8Int64x4, 64, 4, 8, 16, 1, true, true},
-		{OpSaturateToInt8Int64x8, 64, 8, 8, 16, 1, true, true},
-		{OpSaturateToInt16Int32x4, 32, 4, 16, 8, 1, true, true},
-		{OpSaturateToInt16Int32x8, 32, 8, 16, 8, 1, true, true},
-		{OpSaturateToInt16Int32x16, 32, 16, 16, 16, 1, true, true},
-		{OpSaturateToInt16Int64x2, 64, 2, 16, 8, 1, true, true},
-		{OpSaturateToInt16Int64x4, 64, 4, 16, 8, 1, true, true},
-		{OpSaturateToInt16Int64x8, 64, 8, 16, 8, 1, true, true},
-		{OpSaturateToInt16ConcatInt32x4, 32, 4, 16, 8, 2, true, true},
-		{OpSaturateToInt16ConcatGroupedInt32x8, 32, 8, 16, 16, 2, true, true},
-		{OpSaturateToInt16ConcatGroupedInt32x16, 32, 16, 16, 32, 2, true, true},
-		{OpSaturateToInt32Int64x2, 64, 2, 32, 4, 1, true, true},
-		{OpSaturateToInt32Int64x4, 64, 4, 32, 4, 1, true, true},
-		{OpSaturateToInt32Int64x8, 64, 8, 32, 8, 1, true, true},
-		{OpSaturateToUint8Uint16x8, 16, 8, 8, 16, 1, false, false},
-		{OpSaturateToUint8Uint16x16, 16, 16, 8, 16, 1, false, false},
-		{OpSaturateToUint8Uint16x32, 16, 32, 8, 32, 1, false, false},
-		{OpSaturateToUint8Uint32x4, 32, 4, 8, 16, 1, false, false},
-		{OpSaturateToUint8Uint32x8, 32, 8, 8, 16, 1, false, false},
-		{OpSaturateToUint8Uint32x16, 32, 16, 8, 16, 1, false, false},
-		{OpSaturateToUint8Uint64x2, 64, 2, 8, 16, 1, false, false},
-		{OpSaturateToUint8Uint64x4, 64, 4, 8, 16, 1, false, false},
-		{OpSaturateToUint8Uint64x8, 64, 8, 8, 16, 1, false, false},
-		{OpSaturateToUint16Uint32x4, 32, 4, 16, 8, 1, false, false},
-		{OpSaturateToUint16Uint32x8, 32, 8, 16, 8, 1, false, false},
-		{OpSaturateToUint16Uint32x16, 32, 16, 16, 16, 1, false, false},
-		{OpSaturateToUint16Uint64x2, 64, 2, 16, 8, 1, false, false},
-		{OpSaturateToUint16Uint64x4, 64, 4, 16, 8, 1, false, false},
-		{OpSaturateToUint16Uint64x8, 64, 8, 16, 8, 1, false, false},
-		{OpSaturateToUint16ConcatInt32x4, 32, 4, 16, 8, 2, true, false},
-		{OpSaturateToUint16ConcatGroupedInt32x8, 32, 8, 16, 16, 2, true, false},
-		{OpSaturateToUint16ConcatGroupedInt32x16, 32, 16, 16, 32, 2, true, false},
-		{OpSaturateToUint32Uint64x2, 64, 2, 32, 4, 1, false, false},
-		{OpSaturateToUint32Uint64x4, 64, 4, 32, 4, 1, false, false},
-		{OpSaturateToUint32Uint64x8, 64, 8, 32, 8, 1, false, false},
-		{OpSaturateToUint8Int16x8, 16, 8, 8, 16, 1, true, false},
-		{OpSaturateToUint16Int32x4, 32, 4, 16, 8, 1, true, false},
-		{OpSaturateToUint32Int64x2, 64, 2, 32, 4, 1, true, false},
+		{ssaop.OpconcatSaturateToInt8Int16x8, 16, 8, 8, 16, 2, true, true},
+		{ssaop.OpconcatSaturateToInt8GroupedInt16x16, 16, 16, 8, 32, 2, true, true},
+		{ssaop.OpconcatSaturateToUint8Int16x8, 16, 8, 8, 16, 2, true, false},
+		{ssaop.OpconcatSaturateToUint8GroupedInt16x16, 16, 16, 8, 32, 2, true, false},
+		{ssaop.OpsaturateToInt8Int16x8, 16, 8, 8, 16, 1, true, true},
+		{ssaop.OpSaturateToInt8Int16x8, 16, 8, 8, 16, 1, true, true},
+		{ssaop.OpsaturateToInt8Int16x16, 16, 16, 8, 16, 1, true, true},
+		{ssaop.OpSaturateToInt8Int16x32, 16, 32, 8, 32, 1, true, true},
+		{ssaop.OpSaturateToInt8Int32x4, 32, 4, 8, 16, 1, true, true},
+		{ssaop.OpSaturateToInt8Int32x8, 32, 8, 8, 16, 1, true, true},
+		{ssaop.OpSaturateToInt8Int32x16, 32, 16, 8, 16, 1, true, true},
+		{ssaop.OpSaturateToInt8Int64x2, 64, 2, 8, 16, 1, true, true},
+		{ssaop.OpSaturateToInt8Int64x4, 64, 4, 8, 16, 1, true, true},
+		{ssaop.OpSaturateToInt8Int64x8, 64, 8, 8, 16, 1, true, true},
+		{ssaop.OpsaturateToInt16Int32x4, 32, 4, 16, 8, 1, true, true},
+		{ssaop.OpSaturateToInt16Int32x4, 32, 4, 16, 8, 1, true, true},
+		{ssaop.OpsaturateToInt16Int32x8, 32, 8, 16, 8, 1, true, true},
+		{ssaop.OpSaturateToInt16Int32x16, 32, 16, 16, 16, 1, true, true},
+		{ssaop.OpSaturateToInt16Int64x2, 64, 2, 16, 8, 1, true, true},
+		{ssaop.OpSaturateToInt16Int64x4, 64, 4, 16, 8, 1, true, true},
+		{ssaop.OpSaturateToInt16Int64x8, 64, 8, 16, 8, 1, true, true},
+		{ssaop.OpconcatSaturateToInt16Int32x4, 32, 4, 16, 8, 2, true, true},
+		{ssaop.OpConcatSaturateToInt16Int32x4, 32, 4, 16, 8, 2, true, true},
+		{ssaop.OpConcatSaturateToInt16GroupedInt32x8, 32, 8, 16, 16, 2, true, true},
+		{ssaop.OpConcatSaturateToInt16GroupedInt32x16, 32, 16, 16, 32, 2, true, true},
+		{ssaop.OpsaturateToInt32Int64x2, 64, 2, 32, 4, 1, true, true},
+		{ssaop.OpSaturateToInt32Int64x2, 64, 2, 32, 4, 1, true, true},
+		{ssaop.OpsaturateToInt32Int64x4, 64, 4, 32, 4, 1, true, true},
+		{ssaop.OpSaturateToInt32Int64x8, 64, 8, 32, 8, 1, true, true},
+		{ssaop.OpsaturateToUint8Uint16x8, 16, 8, 8, 16, 1, false, false},
+		{ssaop.OpSaturateToUint8Uint16x8, 16, 8, 8, 16, 1, false, false},
+		{ssaop.OpsaturateToUint8Uint16x16, 16, 16, 8, 16, 1, false, false},
+		{ssaop.OpSaturateToUint8Uint16x32, 16, 32, 8, 32, 1, false, false},
+		{ssaop.OpSaturateToUint8Uint32x4, 32, 4, 8, 16, 1, false, false},
+		{ssaop.OpSaturateToUint8Uint32x8, 32, 8, 8, 16, 1, false, false},
+		{ssaop.OpSaturateToUint8Uint32x16, 32, 16, 8, 16, 1, false, false},
+		{ssaop.OpSaturateToUint8Uint64x2, 64, 2, 8, 16, 1, false, false},
+		{ssaop.OpSaturateToUint8Uint64x4, 64, 4, 8, 16, 1, false, false},
+		{ssaop.OpSaturateToUint8Uint64x8, 64, 8, 8, 16, 1, false, false},
+		{ssaop.OpsaturateToUint16Uint32x4, 32, 4, 16, 8, 1, false, false},
+		{ssaop.OpSaturateToUint16Uint32x4, 32, 4, 16, 8, 1, false, false},
+		{ssaop.OpsaturateToUint16Uint32x8, 32, 8, 16, 8, 1, false, false},
+		{ssaop.OpSaturateToUint16Uint32x16, 32, 16, 16, 16, 1, false, false},
+		{ssaop.OpSaturateToUint16Uint64x2, 64, 2, 16, 8, 1, false, false},
+		{ssaop.OpSaturateToUint16Uint64x4, 64, 4, 16, 8, 1, false, false},
+		{ssaop.OpSaturateToUint16Uint64x8, 64, 8, 16, 8, 1, false, false},
+		{ssaop.OpconcatSaturateToUint16Int32x4, 32, 4, 16, 8, 2, true, false},
+		{ssaop.OpConcatSaturateToUint16Int32x4, 32, 4, 16, 8, 2, true, false},
+		{ssaop.OpConcatSaturateToUint16GroupedInt32x8, 32, 8, 16, 16, 2, true, false},
+		{ssaop.OpConcatSaturateToUint16GroupedInt32x16, 32, 16, 16, 32, 2, true, false},
+		{ssaop.OpsaturateToUint32Uint64x2, 64, 2, 32, 4, 1, false, false},
+		{ssaop.OpSaturateToUint32Uint64x2, 64, 2, 32, 4, 1, false, false},
+		{ssaop.OpsaturateToUint32Uint64x4, 64, 4, 32, 4, 1, false, false},
+		{ssaop.OpSaturateToUint32Uint64x8, 64, 8, 32, 8, 1, false, false},
+		{ssaop.OpSaturateToUint8Int16x8, 16, 8, 8, 16, 1, true, false},
+		{ssaop.OpSaturateToUint16Int32x4, 32, 4, 16, 8, 1, true, false},
+		{ssaop.OpSaturateToUint32Int64x2, 64, 2, 32, 4, 1, true, false},
 	}
-	seen := make(map[Op]bool)
+	seen := make(map[ssaop.Op]bool)
 	for _, test := range tests {
 		seen[test.op] = true
 		for _, carrier := range []bool{false, true} {
@@ -103,13 +116,13 @@ func TestLLVMGeneratedSIMDSaturatingConversions(t *testing.T) {
 				function := llvm.AddFunction(module, "saturate", llvm.FunctionType(resultType, params, false))
 				builder.SetInsertPointAtEnd(llvm.AddBasicBlock(function, "entry"))
 				context := &LLVMFuncContext{
-					F:  &Func{Config: &Config{arch: "amd64"}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}},
+					F:  &Func{Config: &Config{Arch: "amd64"}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}},
 					Vs: make(map[ID]llvm.Value), b: builder,
 				}
 				context.CPUFeatures = llvmPlanCPUFeatures(context.F)
 				args := make([]*Value, test.arity)
 				for i := range args {
-					args[i] = &Value{ID: ID(i + 1), Op: OpArg, Type: input}
+					args[i] = &Value{ID: ID(i + 1), Op: ssaop.OpArg, Type: input}
 					context.Vs[args[i].ID] = function.Param(i)
 				}
 				v := &Value{ID: 3, Op: test.op, Type: output, Args: args}
@@ -159,6 +172,10 @@ func TestLLVMGeneratedSIMDSaturatingConversions(t *testing.T) {
 						8:  {0, 1, 2, 3, 8, 9, 10, 11, 4, 5, 6, 7, 12, 13, 14, 15},
 						16: {0, 1, 2, 3, 16, 17, 18, 19, 4, 5, 6, 7, 20, 21, 22, 23, 8, 9, 10, 11, 24, 25, 26, 27, 12, 13, 14, 15, 28, 29, 30, 31},
 					}
+					if test.inBits == 16 {
+						masks[8] = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
+						masks[16] = []int{0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31}
+					}
 					var elements []string
 					for _, index := range masks[test.inLanes] {
 						elements = append(elements, fmt.Sprintf("i32 %d", index))
@@ -172,7 +189,7 @@ func TestLLVMGeneratedSIMDSaturatingConversions(t *testing.T) {
 	}
 	// Adding a new generated saturation descriptor also requires an explicit
 	// destination shape and source-kind test above.
-	for op := Op(0); int(op) < len(goALLCSIMDOpcodeIndex); op++ {
+	for op := ssaop.Op(0); int(op) < len(goALLCSIMDOpcodeIndex); op++ {
 		info, ok := goALLCSIMDInfo(op)
 		if ok && (info.lowering == goALLCSIMDLowerSaturateInteger || info.lowering == goALLCSIMDLowerSaturateIntegerPack128) && !seen[op] {
 			t.Errorf("missing generated saturation test for %s", op)

@@ -1,7 +1,6 @@
 !sum
 - go: DotProductPairs
   asm: VPMADDWD
-  llvmLowering: dot-pairs
   in:
   - &int
     go: $t
@@ -13,7 +12,6 @@
     base: int
 - go: DotProductPairsSaturated
   asm: VPMADDUBSW
-  llvmLowering: dot-pairs-us-sat
   in:
   - &uint
     go: $t
@@ -54,7 +52,6 @@
   - *pdpa_acc
 - go: MulAdd
   asm: "VFMADD213PS|VFMADD213PD"
-  llvmLowering: fma
   documentation: !string |-
     // NAME performs a fused (x * y) + z.
   in:
@@ -67,7 +64,6 @@
   - *fma_op
 - go: MulAddEvenSubOdd
   asm: "VFMSUBADD213PS|VFMSUBADD213PD"
-  llvmLowering: fma-add-even
   in:
   - *fma_op
   - *fma_op
@@ -76,7 +72,6 @@
   - *fma_op
 - go: MulAddOddSubEven
   asm: "VFMADDSUB213PS|VFMADDSUB213PD"
-  llvmLowering: fma-add-odd
   in:
   - *fma_op
   - *fma_op
@@ -85,7 +80,6 @@
   - *fma_op
 - go: SumOf8AbsDiff
   asm: "VPSADBW"
-  llvmLowering: sum-8-abs-diff
   in:
   - go: $t
     base: uint

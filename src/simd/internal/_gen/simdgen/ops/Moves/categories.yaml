@@ -1,34 +1,28 @@
 !sum
 - go: SetElem
-  llvmLowering: insert-element
   commutative: false
   documentation: !string |-
     // NAME returns x with the index'th element set to y.
-- go: GetElem
-  llvmLowering: extract-element
+- go: Elem
   commutative: false
   documentation: !string |-
     // NAME returns the index'th element of x.
 - go: SetLo
-  llvmLowering: set-low
   commutative: false
   constImm: 0
   documentation: !string |-
     // NAME returns x with its lower half set to y.
-- go: GetLo
-  llvmLowering: get-low
+- go: Lo
   commutative: false
   constImm: 0
   documentation: !string |-
     // NAME returns the lower half of x.
 - go: SetHi
-  llvmLowering: set-high
   commutative: false
   constImm: 1
   documentation: !string |-
     // NAME returns x with its upper half set to y.
-- go: GetHi
-  llvmLowering: get-high
+- go: Hi
   commutative: false
   constImm: 1
   documentation: !string |-
@@ -48,7 +42,6 @@
     //       result[i] = keep[i]
     //   }
 - go: LookupOrZero
-  llvmLowering: lookup-or-zero
   commutative: false
   documentation: !string |-
     // NAME looks up table. If an index is out of range, the result is 0.
@@ -58,8 +51,7 @@
     //   } else {
     //       result[i] = 0
     //   }
-- go: PermuteOrZero
-  llvmLowering: permute-or-zero
+- go: LookupModOrZero
   commutative: false
   documentation: !string |-
     // NAME permutes x. If an index is negative, the result is 0.
@@ -69,15 +61,13 @@
     //   } else {
     //       z[i] = 0
     //   }
-- go: Permute
-  llvmLowering: permute
+- go: LookupMod
   commutative: false
   documentation: !string |-
     // NAME permutes x.
     //
     //   z[i] = x[indices[i] % len(x)]
-- go: ConcatPermute # ConcatPermute is only available on or after AVX512
-  llvmLowering: concat-permute
+- go: ConcatLookupMod # ConcatLookupMod is only available on or after AVX512
   commutative: false
   documentation: !string |-
     // NAME performs a full permutation of vector x, y using indices:
@@ -87,7 +77,6 @@
     // where xy is the concatenation of x (lower half) and y (upper half).
     // Only the needed bits to represent xy's index are used in indices' elements.
 - go: Compress
-  llvmLowering: compress
   commutative: false
   documentation: !string |-
     // NAME packs the masked elements of x into the lower indexed elements of z,
@@ -100,12 +89,10 @@
     // NAME blends two vectors based on mask values, choosing either
     // the first or the second based on whether the third is false or true
 - go: bitSelect
-  llvmLowering: bit-select
   commutative: false
   documentation: !string |-
     // NAME returns the bitwise selection if mask[i] then x[i] else y[i].
 - go: bitSelectNot
-  llvmLowering: bit-select-not
   commutative: false
   documentation: !string |-
     // NAME returns the bitwise selection if mask[i] then y[i] else x[i].
@@ -125,48 +112,40 @@
   noTypes: "true"
   noGenericOps: "true"
 - go: Expand
-  llvmLowering: expand
   commutative: false
   documentation: !string |-
     // NAME expands the lower elements of x into the masked elements of z.
 - go: broadcast1To2
-  llvmLowering: broadcast-low
   commutative: false
   documentation: !string |-
     // NAME copies the lowest element of its input to all 2 elements of
     // the output vector.
 - go: broadcast1To4
-  llvmLowering: broadcast-low
   commutative: false
   documentation: !string |-
     // NAME copies the lowest element of its input to all 4 elements of
     // the output vector.
 - go: broadcast1To8
-  llvmLowering: broadcast-low
   commutative: false
   documentation: !string |-
     // NAME copies the lowest element of its input to all 8 elements of
     // the output vector.
 - go: broadcast1To16
-  llvmLowering: broadcast-low
   commutative: false
   documentation: !string |-
     // NAME copies the lowest element of its input to all 16 elements of
     // the output vector.
 - go: broadcast1To32
-  llvmLowering: broadcast-low
   commutative: false
   documentation: !string |-
     // NAME copies the lowest element of its input to all 32 elements of
     // the output vector.
 - go: broadcast1To64
-  llvmLowering: broadcast-low
   commutative: false
   documentation: !string |-
     // NAME copies the lowest element of its input to all 64 elements of
     // the output vector.
-- go: PermuteOrZeroGrouped
-  llvmLowering: permute-or-zero-128
+- go: LookupModOrZeroGrouped
   commutative: false
   documentation: !string |-
     // NAME permutes x within each 128-bit group. If an index is negative, the result is 0.
@@ -182,58 +161,47 @@
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a grouped permutation of vector x using indices:
 - go: permuteScalars
-  llvmLowering: permute-32-128
   commutative: false
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a permutation of vector x using constant indices:
 - go: permuteScalarsGrouped
-  llvmLowering: permute-32-128
   commutative: false
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a grouped permutation of vector x using constant indices:
 - go: permuteScalarsLo
-  llvmLowering: permute-low-16-128
   commutative: false
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a permutation of vector x using constant indices:
 - go: permuteScalarsLoGrouped
-  llvmLowering: permute-low-16-128
   commutative: false
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a grouped permutation of vector x using constant indices:
 - go: permuteScalarsHi
-  llvmLowering: permute-high-16-128
   commutative: false
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a permutation of vector x using constant indices:
 - go: permuteScalarsHiGrouped
-  llvmLowering: permute-high-16-128
   commutative: false
   documentation: !string |- # Detailed documentation will rely on the specific ops.
     // NAME performs a grouped permutation of vector x using constant indices:
 - go: InterleaveHi
-  llvmLowering: interleave-high
   commutative: false
   documentation: !string |-
     // NAME interleaves the elements of the high halves of x and y.
 - go: InterleaveLo
-  llvmLowering: interleave-low
   commutative: false
   documentation: !string |-
     // NAME interleaves the elements of the low halves of x and y.
-- go: InterleaveHiGrouped
-  llvmLowering: interleave-high-128
+- go: interleaveHiGrouped
   commutative: false
   documentation: !string |-
     // NAME interleaves the elements of the high half of each 128-bit subvector of x and y.
-- go: InterleaveLoGrouped
-  llvmLowering: interleave-low-128
+- go: interleaveLoGrouped
   commutative: false
   documentation: !string |-
     // NAME interleaves the elements of the low half of each 128-bit subvector of x and y.
 
 - go: concatSelectedConstant
-  llvmLowering: concat-select-128
   commutative: false
   out:
     - elemBits: 32
@@ -245,7 +213,6 @@
     // {2, 0, 5, 7} (don't forget that the binary constant is written big-endian).
 
 - go: concatSelectedConstant
-  llvmLowering: concat-select-128
   commutative: false
   out:
     - elemBits: 64
@@ -258,7 +225,6 @@
     // selecting from y, is 1, and selects 7.
 
 - go: concatSelectedConstantGrouped
-  llvmLowering: concat-select-128
   commutative: false
   out:
     - elemBits: 32
@@ -274,7 +240,6 @@
     // (don't forget that the binary constant is written big-endian).
 
 - go: concatSelectedConstantGrouped
-  llvmLowering: concat-select-128
   commutative: false
   out:
     - elemBits: 64
@@ -295,7 +260,6 @@
     // the 8-bit constant performs the same selection on both subvectors.
 
 - go: concatSelectedConstantGrouped
-  llvmLowering: concat-select-128
   commutative: false
   out:
     - elemBits: 32
@@ -315,7 +279,6 @@
     // (don't forget that the binary constant is written big-endian).
 
 - go: concatSelectedConstantGrouped
-  llvmLowering: concat-select-128
   commutative: false
   out:
     - elemBits: 64
@@ -338,15 +301,16 @@
     // the 8-bit constant performs the same selection on all the subvectors.
 
 - go: ConcatPermute128Scalars
-  llvmLowering: concat-permute-128
   commutative: false
   documentation: !string |-
     // NAME treats the 256-bit vectors x and y as a single vector of four
     // 128-bit elements, and returns a 256-bit result formed by
     // concatenating the two elements specified by lo and hi.
-
-- go: ConcatShiftBytesRight
-  llvmLowering: concat-shift-bytes-128
+# concatPermute128Scalars is an unexported duplicate of ConcatPermute128Scalars,
+# which isn't generally available, for use in generally available emulations.
+# It can be removed once the generally available emulations that use it have
+# moved to exported generally available APIs.
+- go: concatPermute128Scalars
   commutative: false
   documentation: !string |-
     // NAME is an unexported duplicate of ConcatPermute128Scalars,
@@ -355,8 +319,14 @@
     // that use it have moved to exported generally available APIs.
     //
 
-- go: ConcatShiftBytesRightGrouped
-  llvmLowering: concat-shift-bytes-128
+# TODO: ConcatWindow and ConcatWindowGrouped are only defined on vectors of
+# 8-bit elements, but they could be extended to other element widths. The
+# instructions that implement them, VPALIGNR on amd64 and EXT on arm64, count
+# in bytes, so a window that starts at element k of a vector of b-byte elements
+# is a byte window that starts at byte k*b. On amd64, VALIGND and VALIGNQ
+# implement this directly for 32- and 64-bit elements, and do so across a
+# whole 256- or 512-bit vector rather than within each 128-bit group.
+- go: ConcatWindow
   commutative: false
   documentation: !string |-
     // NAME returns a window of the concatenation of x and y that starts at
@@ -373,25 +343,21 @@
     // NAME divides x, y, and z into groups of 128 bits and performs
     // [Uint8x16.ConcatWindow] on each group.
 - go: ConcatEven
-  llvmLowering: concat-even
   commutative: false
   documentation: !string |-
     // NAME concatenates even-indexed elements from the concatenation of x and y.
     // For x = [x0,x1,x2,x3] and y = [y0,y1,y2,y3], result = [x0,x2,y0,y2].
 - go: ConcatOdd
-  llvmLowering: concat-odd
   commutative: false
   documentation: !string |-
     // NAME concatenates odd-indexed elements from the concatenation of x and y.
     // For x = [x0,x1,x2,x3] and y = [y0,y1,y2,y3], result = [x1,x3,y1,y3].
 - go: InterleaveEven
-  llvmLowering: interleave-even
   commutative: false
   documentation: !string |-
     // NAME interleaves even elements from x and y.
     // For x = [a0,a1,a2,a3] and y = [b0,b1,b2,b3], result = [a0,b0,a2,b2].
 - go: InterleaveOdd
-  llvmLowering: interleave-odd
   commutative: false
   documentation: !string |-
     // NAME interleaves odd elements from x and y.

@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"fmt"
 	"github.com/goallc/go-llvm"
@@ -29,11 +30,11 @@ func TestLLVMGeneratedSIMDCarrylessImmediate(t *testing.T) {
 		fn := llvm.AddFunction(module, "clmul", llvm.FunctionType(GlobalCtxt.VoidType(), nil, false))
 		block := llvm.AddBasicBlock(fn, "entry")
 		builder.SetInsertPointAtEnd(block)
-		arg := &Value{ID: 1, Op: OpArg, Type: typ}
-		ctx := &LLVMFuncContext{F: &Func{Config: &Config{arch: "amd64"}}, CPUFeatures: &llvmCPUFeaturePlan{}, Vs: map[ID]llvm.Value{1: llvm.ConstNull(getLLVMType(typ))}, b: builder}
+		arg := &Value{ID: 1, Op: ssaop.OpArg, Type: typ}
+		ctx := &LLVMFuncContext{F: &Func{Config: &Config{Arch: "amd64"}}, CPUFeatures: &llvmCPUFeaturePlan{}, Vs: map[ID]llvm.Value{1: llvm.ConstNull(getLLVMType(typ))}, b: builder}
 		controls := []uint8{0, 17, 128, 255}
 		for _, control := range controls {
-			v := &Value{ID: 2, Op: []Op{OpcarrylessMultiplyUint64x2, OpcarrylessMultiplyUint64x4, OpcarrylessMultiplyUint64x8}[i], Type: typ, Args: []*Value{arg, arg}, AuxInt: int64(int8(control))}
+			v := &Value{ID: 2, Op: []ssaop.Op{ssaop.OpcarrylessMultiplyUint64x2, ssaop.OpcarrylessMultiplyUint64x4, ssaop.OpcarrylessMultiplyUint64x8}[i], Type: typ, Args: []*Value{arg, arg}, AuxInt: int64(int8(control))}
 			ctx.lowerGeneratedSIMD(v)
 		}
 		builder.CreateRetVoid()
@@ -116,62 +117,72 @@ func TestLLVMGeneratedSIMDImmediateShuffles(t *testing.T) {
 	type2lTypes = make(map[*types.Type]llvm.Type)
 	defer func() { type2lTypes, CurrentModule = oldTypes, oldModule }()
 	tests := []struct {
-		op                 Op
+		op                 ssaop.Op
 		family, kind       string
 		bits, lanes, arity int
 		arches             string
 	}{
-		{OpConcatPermute128ScalarsFloat32x8, "ConcatPermute128Scalars", "float", 32, 8, 2, "amd64"},
-		{OpConcatPermute128ScalarsFloat64x4, "ConcatPermute128Scalars", "float", 64, 4, 2, "amd64"},
-		{OpConcatPermute128ScalarsInt8x32, "ConcatPermute128Scalars", "int", 8, 32, 2, "amd64"},
-		{OpConcatPermute128ScalarsInt16x16, "ConcatPermute128Scalars", "int", 16, 16, 2, "amd64"},
-		{OpConcatPermute128ScalarsInt32x8, "ConcatPermute128Scalars", "int", 32, 8, 2, "amd64"},
-		{OpConcatPermute128ScalarsInt64x4, "ConcatPermute128Scalars", "int", 64, 4, 2, "amd64"},
-		{OpConcatPermute128ScalarsUint8x32, "ConcatPermute128Scalars", "uint", 8, 32, 2, "amd64"},
-		{OpConcatPermute128ScalarsUint16x16, "ConcatPermute128Scalars", "uint", 16, 16, 2, "amd64"},
-		{OpConcatPermute128ScalarsUint32x8, "ConcatPermute128Scalars", "uint", 32, 8, 2, "amd64"},
-		{OpConcatPermute128ScalarsUint64x4, "ConcatPermute128Scalars", "uint", 64, 4, 2, "amd64"},
-		{OpConcatShiftBytesRightGroupedUint8x32, "ConcatShiftBytesRightGrouped", "uint", 8, 32, 2, "amd64"},
-		{OpConcatShiftBytesRightGroupedUint8x64, "ConcatShiftBytesRightGrouped", "uint", 8, 64, 2, "amd64"},
-		{OpConcatShiftBytesRightUint8x16, "ConcatShiftBytesRight", "uint", 8, 16, 2, "amd64,arm64"},
-		{OpconcatSelectedConstantFloat32x4, "concatSelectedConstant", "float", 32, 4, 2, "amd64"},
-		{OpconcatSelectedConstantFloat64x2, "concatSelectedConstant", "float", 64, 2, 2, "amd64"},
-		{OpconcatSelectedConstantGroupedFloat32x8, "concatSelectedConstantGrouped", "float", 32, 8, 2, "amd64"},
-		{OpconcatSelectedConstantGroupedFloat32x16, "concatSelectedConstantGrouped", "float", 32, 16, 2, "amd64"},
-		{OpconcatSelectedConstantGroupedFloat64x4, "concatSelectedConstantGrouped", "float", 64, 4, 2, "amd64"},
-		{OpconcatSelectedConstantGroupedFloat64x8, "concatSelectedConstantGrouped", "float", 64, 8, 2, "amd64"},
-		{OpconcatSelectedConstantGroupedInt32x8, "concatSelectedConstantGrouped", "int", 32, 8, 2, "amd64"},
-		{OpconcatSelectedConstantGroupedInt32x16, "concatSelectedConstantGrouped", "int", 32, 16, 2, "amd64"},
-		{OpconcatSelectedConstantGroupedInt64x4, "concatSelectedConstantGrouped", "int", 64, 4, 2, "amd64"},
-		{OpconcatSelectedConstantGroupedInt64x8, "concatSelectedConstantGrouped", "int", 64, 8, 2, "amd64"},
-		{OpconcatSelectedConstantGroupedUint32x8, "concatSelectedConstantGrouped", "uint", 32, 8, 2, "amd64"},
-		{OpconcatSelectedConstantGroupedUint32x16, "concatSelectedConstantGrouped", "uint", 32, 16, 2, "amd64"},
-		{OpconcatSelectedConstantGroupedUint64x4, "concatSelectedConstantGrouped", "uint", 64, 4, 2, "amd64"},
-		{OpconcatSelectedConstantGroupedUint64x8, "concatSelectedConstantGrouped", "uint", 64, 8, 2, "amd64"},
-		{OpconcatSelectedConstantInt32x4, "concatSelectedConstant", "int", 32, 4, 2, "amd64"},
-		{OpconcatSelectedConstantInt64x2, "concatSelectedConstant", "int", 64, 2, 2, "amd64"},
-		{OpconcatSelectedConstantUint32x4, "concatSelectedConstant", "uint", 32, 4, 2, "amd64"},
-		{OpconcatSelectedConstantUint64x2, "concatSelectedConstant", "uint", 64, 2, 2, "amd64"},
-		{OppermuteScalarsGroupedInt32x8, "permuteScalarsGrouped", "int", 32, 8, 1, "amd64"},
-		{OppermuteScalarsGroupedInt32x16, "permuteScalarsGrouped", "int", 32, 16, 1, "amd64"},
-		{OppermuteScalarsGroupedUint32x8, "permuteScalarsGrouped", "uint", 32, 8, 1, "amd64"},
-		{OppermuteScalarsGroupedUint32x16, "permuteScalarsGrouped", "uint", 32, 16, 1, "amd64"},
-		{OppermuteScalarsHiGroupedInt16x16, "permuteScalarsHiGrouped", "int", 16, 16, 1, "amd64"},
-		{OppermuteScalarsHiGroupedInt16x32, "permuteScalarsHiGrouped", "int", 16, 32, 1, "amd64"},
-		{OppermuteScalarsHiGroupedUint16x16, "permuteScalarsHiGrouped", "uint", 16, 16, 1, "amd64"},
-		{OppermuteScalarsHiGroupedUint16x32, "permuteScalarsHiGrouped", "uint", 16, 32, 1, "amd64"},
-		{OppermuteScalarsHiInt16x8, "permuteScalarsHi", "int", 16, 8, 1, "amd64"},
-		{OppermuteScalarsHiUint16x8, "permuteScalarsHi", "uint", 16, 8, 1, "amd64"},
-		{OppermuteScalarsInt32x4, "permuteScalars", "int", 32, 4, 1, "amd64"},
-		{OppermuteScalarsLoGroupedInt16x16, "permuteScalarsLoGrouped", "int", 16, 16, 1, "amd64"},
-		{OppermuteScalarsLoGroupedInt16x32, "permuteScalarsLoGrouped", "int", 16, 32, 1, "amd64"},
-		{OppermuteScalarsLoGroupedUint16x16, "permuteScalarsLoGrouped", "uint", 16, 16, 1, "amd64"},
-		{OppermuteScalarsLoGroupedUint16x32, "permuteScalarsLoGrouped", "uint", 16, 32, 1, "amd64"},
-		{OppermuteScalarsLoInt16x8, "permuteScalarsLo", "int", 16, 8, 1, "amd64"},
-		{OppermuteScalarsLoUint16x8, "permuteScalarsLo", "uint", 16, 8, 1, "amd64"},
-		{OppermuteScalarsUint32x4, "permuteScalars", "uint", 32, 4, 1, "amd64"},
+		{ssaop.OpconcatPermute128ScalarsFloat32x8, "ConcatPermute128Scalars", "float", 32, 8, 2, "amd64"},
+		{ssaop.OpconcatPermute128ScalarsFloat64x4, "ConcatPermute128Scalars", "float", 64, 4, 2, "amd64"},
+		{ssaop.OpconcatPermute128ScalarsInt8x32, "ConcatPermute128Scalars", "int", 8, 32, 2, "amd64"},
+		{ssaop.OpconcatPermute128ScalarsInt16x16, "ConcatPermute128Scalars", "int", 16, 16, 2, "amd64"},
+		{ssaop.OpconcatPermute128ScalarsInt32x8, "ConcatPermute128Scalars", "int", 32, 8, 2, "amd64"},
+		{ssaop.OpconcatPermute128ScalarsInt64x4, "ConcatPermute128Scalars", "int", 64, 4, 2, "amd64"},
+		{ssaop.OpconcatPermute128ScalarsUint8x32, "ConcatPermute128Scalars", "uint", 8, 32, 2, "amd64"},
+		{ssaop.OpconcatPermute128ScalarsUint16x16, "ConcatPermute128Scalars", "uint", 16, 16, 2, "amd64"},
+		{ssaop.OpconcatPermute128ScalarsUint32x8, "ConcatPermute128Scalars", "uint", 32, 8, 2, "amd64"},
+		{ssaop.OpconcatPermute128ScalarsUint64x4, "ConcatPermute128Scalars", "uint", 64, 4, 2, "amd64"},
+		{ssaop.OpConcatPermute128ScalarsFloat32x8, "ConcatPermute128Scalars", "float", 32, 8, 2, "amd64"},
+		{ssaop.OpConcatPermute128ScalarsFloat64x4, "ConcatPermute128Scalars", "float", 64, 4, 2, "amd64"},
+		{ssaop.OpConcatPermute128ScalarsInt8x32, "ConcatPermute128Scalars", "int", 8, 32, 2, "amd64"},
+		{ssaop.OpConcatPermute128ScalarsInt16x16, "ConcatPermute128Scalars", "int", 16, 16, 2, "amd64"},
+		{ssaop.OpConcatPermute128ScalarsInt32x8, "ConcatPermute128Scalars", "int", 32, 8, 2, "amd64"},
+		{ssaop.OpConcatPermute128ScalarsInt64x4, "ConcatPermute128Scalars", "int", 64, 4, 2, "amd64"},
+		{ssaop.OpConcatPermute128ScalarsUint8x32, "ConcatPermute128Scalars", "uint", 8, 32, 2, "amd64"},
+		{ssaop.OpConcatPermute128ScalarsUint16x16, "ConcatPermute128Scalars", "uint", 16, 16, 2, "amd64"},
+		{ssaop.OpConcatPermute128ScalarsUint32x8, "ConcatPermute128Scalars", "uint", 32, 8, 2, "amd64"},
+		{ssaop.OpConcatPermute128ScalarsUint64x4, "ConcatPermute128Scalars", "uint", 64, 4, 2, "amd64"},
+		{ssaop.OpConcatWindowGroupedUint8x32, "ConcatShiftBytesRightGrouped", "uint", 8, 32, 2, "amd64"},
+		{ssaop.OpConcatWindowGroupedUint8x64, "ConcatShiftBytesRightGrouped", "uint", 8, 64, 2, "amd64"},
+		{ssaop.OpConcatWindowUint8x16, "ConcatShiftBytesRight", "uint", 8, 16, 2, "amd64,arm64"},
+		{ssaop.OpconcatSelectedConstantFloat32x4, "concatSelectedConstant", "float", 32, 4, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantFloat64x2, "concatSelectedConstant", "float", 64, 2, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantGroupedFloat32x8, "concatSelectedConstantGrouped", "float", 32, 8, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantGroupedFloat32x16, "concatSelectedConstantGrouped", "float", 32, 16, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantGroupedFloat64x4, "concatSelectedConstantGrouped", "float", 64, 4, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantGroupedFloat64x8, "concatSelectedConstantGrouped", "float", 64, 8, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantGroupedInt32x8, "concatSelectedConstantGrouped", "int", 32, 8, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantGroupedInt32x16, "concatSelectedConstantGrouped", "int", 32, 16, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantGroupedInt64x4, "concatSelectedConstantGrouped", "int", 64, 4, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantGroupedInt64x8, "concatSelectedConstantGrouped", "int", 64, 8, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantGroupedUint32x8, "concatSelectedConstantGrouped", "uint", 32, 8, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantGroupedUint32x16, "concatSelectedConstantGrouped", "uint", 32, 16, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantGroupedUint64x4, "concatSelectedConstantGrouped", "uint", 64, 4, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantGroupedUint64x8, "concatSelectedConstantGrouped", "uint", 64, 8, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantInt32x4, "concatSelectedConstant", "int", 32, 4, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantInt64x2, "concatSelectedConstant", "int", 64, 2, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantUint32x4, "concatSelectedConstant", "uint", 32, 4, 2, "amd64"},
+		{ssaop.OpconcatSelectedConstantUint64x2, "concatSelectedConstant", "uint", 64, 2, 2, "amd64"},
+		{ssaop.OppermuteScalarsGroupedInt32x8, "permuteScalarsGrouped", "int", 32, 8, 1, "amd64"},
+		{ssaop.OppermuteScalarsGroupedInt32x16, "permuteScalarsGrouped", "int", 32, 16, 1, "amd64"},
+		{ssaop.OppermuteScalarsGroupedUint32x8, "permuteScalarsGrouped", "uint", 32, 8, 1, "amd64"},
+		{ssaop.OppermuteScalarsGroupedUint32x16, "permuteScalarsGrouped", "uint", 32, 16, 1, "amd64"},
+		{ssaop.OppermuteScalarsHiGroupedInt16x16, "permuteScalarsHiGrouped", "int", 16, 16, 1, "amd64"},
+		{ssaop.OppermuteScalarsHiGroupedInt16x32, "permuteScalarsHiGrouped", "int", 16, 32, 1, "amd64"},
+		{ssaop.OppermuteScalarsHiGroupedUint16x16, "permuteScalarsHiGrouped", "uint", 16, 16, 1, "amd64"},
+		{ssaop.OppermuteScalarsHiGroupedUint16x32, "permuteScalarsHiGrouped", "uint", 16, 32, 1, "amd64"},
+		{ssaop.OppermuteScalarsHiInt16x8, "permuteScalarsHi", "int", 16, 8, 1, "amd64"},
+		{ssaop.OppermuteScalarsHiUint16x8, "permuteScalarsHi", "uint", 16, 8, 1, "amd64"},
+		{ssaop.OppermuteScalarsInt32x4, "permuteScalars", "int", 32, 4, 1, "amd64"},
+		{ssaop.OppermuteScalarsLoGroupedInt16x16, "permuteScalarsLoGrouped", "int", 16, 16, 1, "amd64"},
+		{ssaop.OppermuteScalarsLoGroupedInt16x32, "permuteScalarsLoGrouped", "int", 16, 32, 1, "amd64"},
+		{ssaop.OppermuteScalarsLoGroupedUint16x16, "permuteScalarsLoGrouped", "uint", 16, 16, 1, "amd64"},
+		{ssaop.OppermuteScalarsLoGroupedUint16x32, "permuteScalarsLoGrouped", "uint", 16, 32, 1, "amd64"},
+		{ssaop.OppermuteScalarsLoInt16x8, "permuteScalarsLo", "int", 16, 8, 1, "amd64"},
+		{ssaop.OppermuteScalarsLoUint16x8, "permuteScalarsLo", "uint", 16, 8, 1, "amd64"},
+		{ssaop.OppermuteScalarsUint32x4, "permuteScalars", "uint", 32, 4, 1, "amd64"},
 	}
-	seen := make(map[Op]bool)
+	seen := make(map[ssaop.Op]bool)
 	for _, test := range tests {
 		seen[test.op] = true
 		for _, arch := range strings.Split(test.arches, ",") {
@@ -202,11 +213,11 @@ func TestLLVMGeneratedSIMDImmediateShuffles(t *testing.T) {
 					for control := 0; control < max; control++ {
 						fn := llvm.AddFunction(module, fmt.Sprintf("shuffle%d", control), llvm.FunctionType(resultType, nil, false))
 						builder.SetInsertPointAtEnd(llvm.AddBasicBlock(fn, "entry"))
-						ctx := &LLVMFuncContext{F: &Func{Config: &Config{arch: arch}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}}, Vs: make(map[ID]llvm.Value), b: builder}
+						ctx := &LLVMFuncContext{F: &Func{Config: &Config{Arch: arch}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}}, Vs: make(map[ID]llvm.Value), b: builder}
 						ctx.CPUFeatures = llvmPlanCPUFeatures(ctx.F)
 						args := make([]*Value, test.arity)
 						for side := range args {
-							args[side] = &Value{ID: ID(side + 1), Op: OpArg, Type: vector}
+							args[side] = &Value{ID: ID(side + 1), Op: ssaop.OpArg, Type: vector}
 							values := make([]llvm.Value, test.lanes)
 							for i := range values {
 								values[i] = llvm.ConstInt(integer, uint64(side*test.lanes+i+1), false)
@@ -238,7 +249,7 @@ func TestLLVMGeneratedSIMDImmediateShuffles(t *testing.T) {
 			}
 		}
 	}
-	for op := Op(0); int(op) < len(goALLCSIMDOpcodeIndex); op++ {
+	for op := ssaop.Op(0); int(op) < len(goALLCSIMDOpcodeIndex); op++ {
 		info, ok := goALLCSIMDInfo(op)
 		if ok && info.lowering >= goALLCSIMDLowerPermute32_128 && info.lowering <= goALLCSIMDLowerConcatShiftBytes128 && !seen[op] {
 			t.Errorf("missing immediate shuffle test for %s", op)

@@ -1,7 +1,5 @@
 // asmcheck
 
-package codegen
-
 // LLVM-DAG: @runtime.staticuint64s = external global i8
 // LLVM-DAG: define goabiinternal { i64, ptr } @codegen.booliface()
 // LLVM-DAG: define goabiinternal { i64, ptr } @codegen.smallint8iface()

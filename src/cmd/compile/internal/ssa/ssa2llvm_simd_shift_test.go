@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"fmt"
 	"regexp"
@@ -60,7 +61,7 @@ func TestLLVMGeneratedSIMDOrdinaryShifts(t *testing.T) {
 	}
 	families := make(map[string]int)
 	opCount, archCount := 0, 0
-	for op := Op(0); int(op) < len(goALLCSIMDOpcodeIndex); op++ {
+	for op := ssaop.Op(0); int(op) < len(goALLCSIMDOpcodeIndex); op++ {
 		match := pattern.FindStringSubmatch(op.String())
 		if match == nil {
 			continue
@@ -127,8 +128,8 @@ func TestLLVMGeneratedSIMDOrdinaryShifts(t *testing.T) {
 					defer builder.Dispose()
 					fn := llvm.AddFunction(module, "shift", llvm.FunctionType(resultType, nil, false))
 					builder.SetInsertPointAtEnd(llvm.AddBasicBlock(fn, "entry"))
-					xArg := &Value{ID: 1, Op: OpArg, Type: vector}
-					countArg := &Value{ID: 2, Op: OpArg, Type: countType}
+					xArg := &Value{ID: 1, Op: ssaop.OpArg, Type: vector}
+					countArg := &Value{ID: 2, Op: ssaop.OpArg, Type: countType}
 					v := &Value{ID: 3, Op: op, Type: vector, Args: []*Value{xArg, countArg}}
 					mask := ^uint64(0) >> (64 - bits)
 					sign := uint64(1) << (bits - 1)
@@ -165,7 +166,7 @@ func TestLLVMGeneratedSIMDOrdinaryShifts(t *testing.T) {
 							// capability floor. The codegen fixtures independently
 							// check source guards and FMV for dynamic operands.
 							ctx := &LLVMFuncContext{
-								F:           &Func{Config: &Config{arch: arch}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}},
+								F:           &Func{Config: &Config{Arch: arch}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}},
 								CPUFeatures: &llvmCPUFeaturePlan{floor: info.archInfo(arch).cpuProfile},
 								Vs:          map[ID]llvm.Value{1: xValue, 2: countValue},
 								b:           builder,
@@ -196,10 +197,11 @@ func TestLLVMGeneratedSIMDOrdinaryShifts(t *testing.T) {
 			}
 		}
 	}
-	if opCount != 76 || archCount != 88 {
-		t.Errorf("tested %d ordinary shift descriptors across %d architecture instances, want 76 and 88", opCount, archCount)
+	// Go 1.28 has no generic ShiftAllRightInt64x4 opcode.
+	if opCount != 75 || archCount != 87 {
+		t.Errorf("tested %d ordinary shift descriptors across %d architecture instances, want 75 and 87", opCount, archCount)
 	}
-	for family, want := range map[string]int{"ShiftAllLeft": 20, "ShiftAllRight": 20, "ShiftLeft": 18, "ShiftRight": 18} {
+	for family, want := range map[string]int{"ShiftAllLeft": 20, "ShiftAllRight": 19, "ShiftLeft": 18, "ShiftRight": 18} {
 		if families[family] != want {
 			t.Errorf("tested %d %s descriptors, want %d", families[family], family, want)
 		}

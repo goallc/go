@@ -1,26 +1,21 @@
 !sum
 - go: Add
-  llvmLowering: add
   commutative: true
   documentation: !string |-
     // NAME adds corresponding elements of two vectors.
 - go: AddSaturated
-  llvmLowering: sat-add
   commutative: true
   documentation: !string |-
     // NAME adds corresponding elements of two vectors with saturation.
 - go: Sub
-  llvmLowering: sub
   commutative: false
   documentation: !string |-
     // NAME subtracts corresponding elements of two vectors.
 - go: SubSaturated
-  llvmLowering: sat-sub
   commutative: false
   documentation: !string |-
     // NAME subtracts corresponding elements of two vectors with saturation.
 - go: ConcatAddPairs
-  llvmLowering: pair-add
   commutative: false
   out:
   - elemBits: 8|16|32
@@ -28,7 +23,6 @@
     // NAME horizontally adds adjacent pairs of elements.
     // For x = [x0, x1, x2, x3, ...] and y = [y0, y1, y2, y3, ...], the result is [x0+x1, x2+x3, ..., y0+y1, y2+y3, ...].
 - go: ConcatAddPairs
-  llvmLowering: pair-add
   commutative: false
   out:
   - elemBits: 64
@@ -36,7 +30,6 @@
     // NAME horizontally adds adjacent pairs of elements.
     // For x = [x0, x1] and y = [y0, y1], the result is [x0+x1, y0+y1].
 - go: ConcatSubPairs
-  llvmLowering: pair-sub
   commutative: false
   out:
   - elemBits: 16|32
@@ -44,7 +37,6 @@
     // NAME horizontally subtracts adjacent pairs of elements.
     // For x = [x0, x1, x2, x3, ...] and y = [y0, y1, y2, y3, ...], the result is [x0-x1, x2-x3, ..., y0-y1, y2-y3, ...].
 - go: ConcatSubPairs
-  llvmLowering: pair-sub
   commutative: false
   out:
   - elemBits: 64
@@ -52,19 +44,16 @@
     // NAME horizontally subtracts adjacent pairs of elements.
     // For x = [x0, x1] and y = [y0, y1], the result is [x0-x1, y0-y1].
 - go: ConcatAddPairsSaturated
-  llvmLowering: pair-sadd-sat
   commutative: false
   documentation: !string |-
     // NAME horizontally adds adjacent pairs of elements with saturation.
     // For x = [x0, x1, x2, x3, ...] and y = [y0, y1, y2, y3, ...], the result is [x0+x1, x2+x3, ..., y0+y1, y2+y3, ...].
 - go: ConcatSubPairsSaturated
-  llvmLowering: pair-ssub-sat
   commutative: false
   documentation: !string |-
     // NAME horizontally subtracts adjacent pairs of elements with saturation.
     // For x = [x0, x1, x2, x3, ...] and y = [y0, y1, y2, y3, ...], the result is [x0-x1, x2-x3, ..., y0-y1, y2-y3, ...].
 - go: ConcatAddPairsGrouped
-  llvmLowering: pair-add-128
   commutative: false
   out:
   - elemBits: 16|32
@@ -73,7 +62,6 @@
     // With each 128-bit as a group:
     // for x = [x0, x1, x2, x3, ...] and y = [y0, y1, y2, y3, ...], the result is [x0+x1, x2+x3, ..., y0+y1, y2+y3, ...].
 - go: ConcatAddPairsGrouped
-  llvmLowering: pair-add-128
   commutative: false
   out:
   - elemBits: 64
@@ -82,7 +70,6 @@
     // With each 128-bit as a group:
     // for x = [x0, x1] and y = [y0, y1], the result is [x0+x1, y0+y1].
 - go: ConcatSubPairsGrouped
-  llvmLowering: pair-sub-128
   commutative: false
   out:
   - elemBits: 16|32
@@ -91,7 +78,6 @@
     // With each 128-bit as a group:
     // for x = [x0, x1, x2, x3, ...] and y = [y0, y1, y2, y3, ...], the result is [x0-x1, x2-x3, ..., y0-y1, y2-y3, ...].
 - go: ConcatSubPairsGrouped
-  llvmLowering: pair-sub-128
   commutative: false
   out:
   - elemBits: 64
@@ -100,14 +86,12 @@
     // With each 128-bit as a group:
     // for x = [x0, x1] and y = [y0, y1], the result is [x0-x1, y0-y1].
 - go: ConcatAddPairsSaturatedGrouped
-  llvmLowering: pair-sadd-sat-128
   commutative: false
   documentation: !string |-
     // NAME horizontally adds adjacent pairs of elements with saturation.
     // With each 128-bit as a group:
     // for x = [x0, x1, x2, x3, ...] and y = [y0, y1, y2, y3, ...], the result is [x0+x1, x2+x3, ..., y0+y1, y2+y3, ...].
 - go: ConcatSubPairsSaturatedGrouped
-  llvmLowering: pair-ssub-sat-128
   commutative: false
   documentation: !string |-
     // NAME horizontally subtracts adjacent pairs of elements with saturation.

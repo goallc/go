@@ -8,6 +8,7 @@ package ssa
 
 import (
 	"cmd/compile/internal/base"
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"cmd/internal/goobj"
 	"cmd/internal/obj"
@@ -391,7 +392,7 @@ func (m *llvmFunctionManager) getOrInsert(name string, sig llvmFuncSignature, cc
 	if fn.IsNil() {
 		fn = llvm.AddFunction(CurrentModule, name+".goallc.final", sig.Type)
 		if placeholder := CurrentModule.NamedGlobal(name); !placeholder.IsNil() {
-			// An OpAddr may have needed the code address before this function
+			// An ssaop.OpAddr may have needed the code address before this function
 			// reached the compile queue. Opaque pointers let the provisional
 			// global be replaced by the correctly typed function definition.
 			placeholder.ReplaceAllUsesWith(fn)
@@ -518,16 +519,16 @@ func (m *llvmFunctionManager) bindCall(call, fn llvm.Value, args []llvm.Value, c
 		fresh := false
 		if model.stringBox {
 			switch value.Op {
-			case OpConstString:
-				fresh = auxToString(value.Aux) != ""
-			case OpStringMake:
+			case ssaop.OpConstString:
+				fresh = AuxToString(value.Aux) != ""
+			case ssaop.OpStringMake:
 				length := value.Args[1]
-				fresh = (length.Op == OpConst64 || length.Op == OpConst32) && length.AuxInt > 0
+				fresh = (length.Op == ssaop.OpConst64 || length.Op == ssaop.OpConst32) && length.AuxInt > 0
 			}
-		} else if value.Op == OpSliceMake {
+		} else if value.Op == ssaop.OpSliceMake {
 			// Length alone is insufficient: convTslice tests the data pointer.
 			pointer := value.Args[0]
-			fresh = pointer.Op == OpAddr || pointer.Op == OpLocalAddr
+			fresh = pointer.Op == ssaop.OpAddr || pointer.Op == ssaop.OpLocalAddr
 		}
 		if fresh {
 			if !base.Flag.Cfg.ASan {
@@ -546,7 +547,7 @@ func (m *llvmFunctionManager) bindCall(call, fn llvm.Value, args []llvm.Value, c
 		alignment := min(llvmHeapAlignment(bytes, false), llvmHeapAlignment(bytes, true))
 		if args[1].IsNull() {
 			alignment = llvmHeapAlignment(bytes, true)
-		} else if source != nil && len(source.Args) > 1 && source.Args[1].Op == OpAddr {
+		} else if source != nil && len(source.Args) > 1 && source.Args[1].Op == ssaop.OpAddr {
 			if sym, ok := source.Args[1].Aux.(*obj.LSym); ok && sym.TypeInfo() != nil {
 				typ := sym.TypeInfo().Type.(*types.Type)
 				alignment = llvmHeapAlignment(bytes, !typ.HasPointers())
@@ -561,7 +562,7 @@ func (m *llvmFunctionManager) bindCall(call, fn llvm.Value, args []llvm.Value, c
 	case model.newObject || model.copiedObject || model.sliceAllocation || model.sliceCopy:
 		// Use the same static type-symbol information as Go's fixed-load
 		// rewriting. A pointer result type alone does not prove allocation size.
-		if source == nil || len(source.Args) == 0 || source.Args[0].Op != OpAddr {
+		if source == nil || len(source.Args) == 0 || source.Args[0].Op != ssaop.OpAddr {
 			return
 		}
 		sym, ok := source.Args[0].Aux.(*obj.LSym)

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"internal/buildcfg"
+	"internal/platform"
 	"internal/testenv"
 	"os"
 	"os/exec"

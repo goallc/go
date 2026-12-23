@@ -20,6 +20,8 @@ import (
 	"cmd/compile/internal/objw"
 	"cmd/compile/internal/pgoir"
 	"cmd/compile/internal/ssa"
+	"cmd/compile/internal/ssa/ssadebug"
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/typecheck"
 	"cmd/compile/internal/types"
 	"cmd/internal/obj"
@@ -301,13 +303,13 @@ const maxStackSize = 1 << 30
 // uses it to generate a plist,
 // and flushes that plist to machine code.
 // worker indicates which of the backend workers is doing the processing.
-func Compile(fn *ir.Func, worker int, profile *pgoir.Profile) {
+func Compile(ssacompiler ssa.Compiler, fn *ir.Func, worker int, profile *pgoir.Profile) {
 	if base.Flag.EnableLLVM {
 		// LLVM IR emission consumes the function's linker markers during
 		// buildssa; the native path adds them after assembly below.
 		fieldtrack(fn.LSym, fn.FieldTrack)
 	}
-	f := buildssa(fn, worker, inline.IsPgoHotFunc(fn, profile) || inline.HasPgoHotInline(fn))
+	f, htmlWriter := buildssa(ssacompiler, fn, worker, inline.IsPgoHotFunc(fn, profile) || inline.HasPgoHotInline(fn))
 	if base.Flag.EnableLLVM {
 		// LLVM owns local frame allocation, but the incoming argument/result
 		// area is fixed by the Go ABI and has the same size limit.

@@ -8,6 +8,7 @@ package ssa
 
 import (
 	"cmd/compile/internal/abi"
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"cmd/internal/obj"
 	"cmd/internal/src"
@@ -110,18 +111,18 @@ func llvmCPUPlanGuardedFunc(t *testing.T) fun {
 	vec := llvmTestSIMDType("Int8x32", types.Types[types.TINT8], 32)
 	f := c.Fun("entry",
 		Bloc("entry",
-			Valu("mem", OpInitMem, types.TypeMem, 0, nil),
-			Valu("sb", OpSB, types.Types[types.TUINTPTR], 0, nil),
-			Valu("addr", OpAddr, types.NewPtr(x86), 0, &obj.LSym{Name: "internal/cpu.X86"}, "sb"),
-			Valu("hp", OpOffPtr, types.NewPtr(types.Types[types.TBOOL]), x86.Field(0).Offset, nil, "addr"),
-			Valu("high", OpLoad, types.Types[types.TBOOL], 0, nil, "hp", "mem"),
-			Valu("x", OpArg, vec, 0, nil), Valu("y", OpArg, vec, 0, nil),
+			Valu("mem", ssaop.OpInitMem, types.TypeMem, 0, nil),
+			Valu("sb", ssaop.OpSB, types.Types[types.TUINTPTR], 0, nil),
+			Valu("addr", ssaop.OpAddr, types.NewPtr(x86), 0, &obj.LSym{Name: "internal/cpu.X86"}, "sb"),
+			Valu("hp", ssaop.OpOffPtr, types.NewPtr(types.Types[types.TBOOL]), x86.Field(0).Offset, nil, "addr"),
+			Valu("high", ssaop.OpLoad, types.Types[types.TBOOL], 0, nil, "hp", "mem"),
+			Valu("x", ssaop.OpArg, vec, 0, nil), Valu("y", ssaop.OpArg, vec, 0, nil),
 			If("high", "body", "exit")),
 		Bloc("body",
-			Valu("lp", OpOffPtr, types.NewPtr(types.Types[types.TBOOL]), x86.Field(1).Offset, nil, "addr"),
-			Valu("low", OpLoad, types.Types[types.TBOOL], 0, nil, "lp", "mem"),
-			Valu("add", OpAddInt8x32, vec, 0, nil, "x", "y"),
-			Valu("add2", OpAddInt8x32, vec, 0, nil, "add", "x"),
+			Valu("lp", ssaop.OpOffPtr, types.NewPtr(types.Types[types.TBOOL]), x86.Field(1).Offset, nil, "addr"),
+			Valu("low", ssaop.OpLoad, types.Types[types.TBOOL], 0, nil, "lp", "mem"),
+			Valu("add", ssaop.OpAddInt8x32, vec, 0, nil, "x", "y"),
+			Valu("add2", ssaop.OpAddInt8x32, vec, 0, nil, "add", "x"),
 			Goto("exit")),
 		Bloc("exit", Exit("mem")),
 	)
@@ -181,7 +182,7 @@ func TestLLVMCPUFeaturePlanWideCalls(t *testing.T) {
 			if test.unguarded {
 				block = f.blocks["exit"]
 			}
-			call := block.NewValue1A(src.NoXPos, OpStaticCall, aux.LateExpansionResultType(), aux, f.values["mem"])
+			call := block.NewValue1A(src.NoXPos, ssaop.OpStaticCall, aux.LateExpansionResultType(), aux, f.values["mem"])
 			p := llvmPlanCPUFeatures(f.f)
 			if test.unguarded && test.registers {
 				if p.floor != goCPUProfileX86AVX || !p.automatic[call.ID] || p.requirements[call.ID] != goCPUProfileX86AVX512 || strings.Join(p.profiles, ",") != goCPUProfileX86AVX512 {
@@ -224,24 +225,24 @@ func TestLLVMCPUFeaturePlanCompilerGuards(t *testing.T) {
 	llvmCPUPlanBaselineForTest(t)
 	for _, test := range []struct {
 		arch, symbol, profile string
-		op                    Op
+		op                    ssaop.Op
 	}{
-		{"amd64", "runtime.x86HasFMA", goCPUProfileX86FMA, OpFMA},
-		{"amd64", "runtime.x86HasSSE41", goCPUProfileX86SSE41, OpFloor},
-		{"amd64", "runtime.x86HasPOPCNT", goCPUProfileX86POPCNT, OpPopCount64},
-		{"arm64", "runtime.arm64HasATOMICS", goCPUProfileARM64LSE, OpAtomicAdd64Variant},
+		{"amd64", "runtime.x86HasFMA", goCPUProfileX86FMA, ssaop.OpFMA},
+		{"amd64", "runtime.x86HasSSE41", goCPUProfileX86SSE41, ssaop.OpFloor},
+		{"amd64", "runtime.x86HasPOPCNT", goCPUProfileX86POPCNT, ssaop.OpPopCount64},
+		{"arm64", "runtime.arm64HasATOMICS", goCPUProfileARM64LSE, ssaop.OpAtomicAdd64Variant},
 	} {
 		t.Run(test.profile, func(t *testing.T) {
 			c := testConfigArch(t, test.arch)
-			f := c.Fun("entry", Bloc("entry", Valu("mem", OpInitMem, types.TypeMem, 0, nil), Exit("mem")))
+			f := c.Fun("entry", Bloc("entry", Valu("mem", ssaop.OpInitMem, types.TypeMem, 0, nil), Exit("mem")))
 			b := f.f.Entry
 			value := b.NewValue0(src.NoXPos, test.op, types.Types[types.TUINT64])
 			var guard *Value
 			if test.arch == "amd64" {
-				guard = b.NewValue0A(src.NoXPos, OpHasCPUFeature, types.Types[types.TBOOL], &obj.LSym{Name: test.symbol})
+				guard = b.NewValue0A(src.NoXPos, ssaop.OpHasCPUFeature, types.Types[types.TBOOL], &obj.LSym{Name: test.symbol})
 			} else {
-				addr := b.NewValue0A(src.NoXPos, OpAddr, types.NewPtr(types.Types[types.TBOOL]), &obj.LSym{Name: test.symbol})
-				guard = b.NewValue2(src.NoXPos, OpLoad, types.Types[types.TBOOL], addr, f.values["mem"])
+				addr := b.NewValue0A(src.NoXPos, ssaop.OpAddr, types.NewPtr(types.Types[types.TBOOL]), &obj.LSym{Name: test.symbol})
+				guard = b.NewValue2(src.NoXPos, ssaop.OpLoad, types.Types[types.TBOOL], addr, f.values["mem"])
 			}
 			p := llvmPlanCPUFeatures(f.f)
 			if len(p.requirements) != 0 || p.guards[guard.ID] != test.profile || strings.Join(p.profiles, ",") != test.profile {
@@ -249,7 +250,7 @@ func TestLLVMCPUFeaturePlanCompilerGuards(t *testing.T) {
 			}
 			// Specialization follows Go's feature check, not the opcode in
 			// its body. Folding/replacing the operation cannot change it.
-			value.Op = OpConst64
+			value.Op = ssaop.OpConst64
 			if got := llvmPlanCPUFeatures(f.f); !reflect.DeepEqual(p, got) {
 				t.Fatalf("opcode changed feature plan: before=%+v after=%+v", p, got)
 			}
@@ -269,15 +270,15 @@ func TestLLVMCPUFeaturePlanOrdinaryOpsDoNotRequestISA(t *testing.T) {
 	llvmCPUPlanBaselineForTest(t)
 	for _, arch := range []string{"amd64", "arm64"} {
 		c := testConfigArch(t, arch)
-		f := c.Fun("entry", Bloc("entry", Valu("mem", OpInitMem, types.TypeMem, 0, nil), Exit("mem")))
-		for _, op := range []Op{OpFMA, OpFloor, OpCeil, OpTrunc, OpRoundToEven,
-			OpPopCount8, OpPopCount16, OpPopCount32, OpPopCount64,
-			OpAtomicStore8Variant, OpAtomicStore32Variant, OpAtomicStore64Variant,
-			OpAtomicAdd32Variant, OpAtomicAdd64Variant,
-			OpAtomicExchange8Variant, OpAtomicExchange32Variant, OpAtomicExchange64Variant,
-			OpAtomicAnd64valueVariant, OpAtomicAnd32valueVariant, OpAtomicAnd8valueVariant,
-			OpAtomicOr64valueVariant, OpAtomicOr32valueVariant, OpAtomicOr8valueVariant,
-			OpAtomicCompareAndSwap32Variant, OpAtomicCompareAndSwap64Variant} {
+		f := c.Fun("entry", Bloc("entry", Valu("mem", ssaop.OpInitMem, types.TypeMem, 0, nil), Exit("mem")))
+		for _, op := range []ssaop.Op{ssaop.OpFMA, ssaop.OpFloor, ssaop.OpCeil, ssaop.OpTrunc, ssaop.OpRoundToEven,
+			ssaop.OpPopCount8, ssaop.OpPopCount16, ssaop.OpPopCount32, ssaop.OpPopCount64,
+			ssaop.OpAtomicStore8Variant, ssaop.OpAtomicStore32Variant, ssaop.OpAtomicStore64Variant,
+			ssaop.OpAtomicAdd32Variant, ssaop.OpAtomicAdd64Variant,
+			ssaop.OpAtomicExchange8Variant, ssaop.OpAtomicExchange32Variant, ssaop.OpAtomicExchange64Variant,
+			ssaop.OpAtomicAnd64valueVariant, ssaop.OpAtomicAnd32valueVariant, ssaop.OpAtomicAnd8valueVariant,
+			ssaop.OpAtomicOr64valueVariant, ssaop.OpAtomicOr32valueVariant, ssaop.OpAtomicOr8valueVariant,
+			ssaop.OpAtomicCompareAndSwap32Variant, ssaop.OpAtomicCompareAndSwap64Variant} {
 			f.f.Entry.NewValue0(src.NoXPos, op, types.Types[types.TUINT64])
 		}
 		p := llvmPlanCPUFeatures(f.f)

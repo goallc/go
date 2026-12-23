@@ -1,23 +1,22 @@
 !sum
 
-- go: Shift
-  llvmLowering: shift-signed-count
+# Constrained to integer elements: the float Scale in FPonlyArith documents
+# VSCALEFP[SD].
+- go: Scale
   commutative: false
   out:
   - base: "int|uint"
   documentation: !string |-
     // NAME shifts each element in x by the signed value of the least significant byte
     // of y's corresponding element: positive values shift left, negative values shift right.
-- go: ShiftSaturated
-  llvmLowering: shift-signed-saturated
+- go: ScaleSaturated
   signed: true
   commutative: false
   documentation: !string |-
     // NAME shifts each element in x by the signed value of the least significant byte
     // of scale's corresponding element (positive shifts left, negative shifts right).
     // Results are saturated to the signed range on overflow.
-- go: ShiftSaturated
-  llvmLowering: shift-signed-saturated
+- go: ScaleSaturated
   signed: false
   commutative: false
   documentation: !string |-
@@ -62,20 +61,17 @@
 
 # Shared ops (AMD64 + ARM64)
 - go: ShiftAllLeft
-  llvmLowering: shift-all-left
   commutative: false
   documentation: !string |-
     // NAME shifts each element of x left by shift bits.
     // If shift is greater than the element width, the result is 0.
 - go: ShiftAllRight
-  llvmLowering: shift-all-right
   signed: false
   commutative: false
   documentation: !string |-
     // NAME logically shifts each element of x right by shift bits.
     // If shift is greater than the element width, the result is 0.
 - go: ShiftAllRight
-  llvmLowering: shift-all-right
   signed: true
   commutative: false
   documentation: !string |-
@@ -106,20 +102,17 @@
   commutative: false
 
 - go: ShiftLeft
-  llvmLowering: shift-left
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] left by shift[i] bits.
     // If shift[i] is greater than the element width, the result is 0.
 - go: ShiftRight
-  llvmLowering: shift-right
   signed: false
   commutative: false
   documentation: !string |-
     // NAME logically shifts x[i] right by shift[i] bits.
     // If shift[i] is greater than the element width, the result is 0.
 - go: ShiftRight
-  llvmLowering: shift-right
   signed: true
   commutative: false
   documentation: !string |-
@@ -135,7 +128,6 @@
   documentation: !string |-
     // NAME rotates each element to the left by the number of bits specified by shift.
 - go: RotateLeft
-  llvmLowering: rotate-left
   commutative: false
   documentation: !string |-
     // NAME rotates each element in x to the left by the number of bits specified by shift's corresponding elements.
@@ -149,13 +141,11 @@
   documentation: !string |-
     // NAME rotates each element to the right by the number of bits specified by shift.
 - go: RotateRight
-  llvmLowering: rotate-right
   commutative: false
   documentation: !string |-
     // NAME rotates each element in x to the right by the number of bits specified by shift's corresponding elements.
 # Bizzare shifts
 - go: ShiftAllLeftConcatMod16
-  llvmLowering: funnel-all-left
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] left by shift%16, filing any empted lower bits
@@ -163,7 +153,6 @@
     //
     //    z[i] = concat(x[i], y[i]) << (shift%16)
 - go: ShiftAllRightConcatMod16
-  llvmLowering: funnel-all-right
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] right by shift%16, filling any emptied upper bits
@@ -171,7 +160,6 @@
     //
     //    z[i] = concat(y[i], x[i]) >> (shift%16)
 - go: ShiftLeftConcatMod16
-  llvmLowering: funnel-left
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] left by shift[i]%16, filing any empted lower bits
@@ -179,7 +167,6 @@
     //
     //    z[i] = concat(x[i], y[i]) << (shift[i]%16)
 - go: ShiftRightConcatMod16
-  llvmLowering: funnel-right
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] right by shift[i]%16, filling any emptied upper bits
@@ -187,7 +174,6 @@
     //
     //    z[i] = concat(y[i], x[i]) >> (shift[i]%16)
 - go: ShiftAllLeftConcatMod32
-  llvmLowering: funnel-all-left
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] left by shift%32, filing any empted lower bits
@@ -195,7 +181,6 @@
     //
     //    z[i] = concat(x[i], y[i]) << (shift%32)
 - go: ShiftAllRightConcatMod32
-  llvmLowering: funnel-all-right
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] right by shift%32, filling any emptied upper bits
@@ -203,7 +188,6 @@
     //
     //    z[i] = concat(y[i], x[i]) >> (shift%32)
 - go: ShiftLeftConcatMod32
-  llvmLowering: funnel-left
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] left by shift[i]%32, filing any empted lower bits
@@ -211,7 +195,6 @@
     //
     //    z[i] = concat(x[i], y[i]) << (shift[i]%32)
 - go: ShiftRightConcatMod32
-  llvmLowering: funnel-right
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] right by shift[i]%32, filling any emptied upper bits
@@ -219,7 +202,6 @@
     //
     //    z[i] = concat(y[i], x[i]) >> (shift[i]%32)
 - go: ShiftAllLeftConcatMod64
-  llvmLowering: funnel-all-left
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] left by shift%64, filing any empted lower bits
@@ -227,7 +209,6 @@
     //
     //    z[i] = concat(x[i], y[i]) << (shift%64)
 - go: ShiftAllRightConcatMod64
-  llvmLowering: funnel-all-right
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] right by shift%64, filling any emptied upper bits
@@ -235,7 +216,6 @@
     //
     //    z[i] = concat(y[i], x[i]) >> (shift%64)
 - go: ShiftLeftConcatMod64
-  llvmLowering: funnel-left
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] left by shift[i]%64, filing any empted lower bits
@@ -243,7 +223,6 @@
     //
     //    z[i] = concat(x[i], y[i]) << (shift[i]%64)
 - go: ShiftRightConcatMod64
-  llvmLowering: funnel-right
   commutative: false
   documentation: !string |-
     // NAME shifts x[i] right by shift[i]%64, filling any emptied upper bits

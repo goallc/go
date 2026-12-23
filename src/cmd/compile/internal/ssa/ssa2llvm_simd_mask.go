@@ -11,7 +11,11 @@ import "github.com/goallc/go-llvm"
 func (lfc *LLVMFuncContext) simdMasked(v *Value, info goALLCSIMDOpInfo, laneType llvm.Type, lanes int) llvm.Value {
 	x := lfc.simdValueAs(v, v.Args[0], llvm.VectorType(laneType, lanes), ".x")
 	maskType := llvm.VectorType(GlobalCtxt.IntType(int(info.laneBits)), lanes)
-	mask := lfc.simdValueAs(v, v.Args[len(v.Args)-1], maskType, ".mask")
+	maskIndex := len(v.Args) - 1
+	if info.lowering == goALLCSIMDLowerBlendMasked {
+		maskIndex = 1
+	}
+	mask := lfc.simdValueAs(v, v.Args[maskIndex], maskType, ".mask")
 	// Generic SSA carries vector masks. Match the native VPMOVVecToM
 	// conversion (or VPBLENDVB): only each lane's sign bit is significant.
 	condition := lfc.b.CreateICmp(llvm.IntSLT, mask, llvm.ConstNull(maskType), v.String()+".condition")
@@ -24,7 +28,13 @@ func (lfc *LLVMFuncContext) simdMasked(v *Value, info goALLCSIMDOpInfo, laneType
 		}
 		fn := getLLVMIntrinsicDeclaration(name, x.Type())
 		result = lfc.b.CreateCall(fn.GlobalValueType(), fn, []llvm.Value{x, llvm.ConstNull(x.Type()), condition}, v.String()+".masked")
-	case goALLCSIMDLowerBlendMasked, goALLCSIMDLowerBlendBytes:
+	case goALLCSIMDLowerBlendMasked:
+		y := llvm.ConstNull(x.Type())
+		if len(v.Args) == 3 {
+			y = lfc.simdValueAs(v, v.Args[2], x.Type(), ".y")
+		}
+		result = lfc.b.CreateSelect(condition, x, y, v.String()+".masked")
+	case goALLCSIMDLowerBlendBytes:
 		y := lfc.simdValueAs(v, v.Args[1], x.Type(), ".y")
 		result = lfc.b.CreateSelect(condition, y, x, v.String()+".masked")
 	case goALLCSIMDLowerBroadcastLowMasked:

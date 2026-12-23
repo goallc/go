@@ -9,6 +9,8 @@ package ssa
 import (
 	"cmd/compile/internal/base"
 	"cmd/compile/internal/ir"
+	"cmd/compile/internal/ssa/block"
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"cmd/internal/obj"
 	"cmd/internal/objabi"
@@ -209,7 +211,7 @@ func llvmNaturalSIMDType(typ *types.Type) (llvm.Type, bool) {
 		return llvm.Type{}, false
 	}
 	tag, field := typ.FieldType(0), typ.FieldType(1)
-	if !tag.IsSIMD() || tag.Size() != 0 || !field.IsArray() || field.Size() != typ.Size() || field.NumElem() == 0 {
+	if !typ.IsSIMD() || tag.Size() != 0 || !field.IsArray() || field.Size() != typ.Size() || field.NumElem() == 0 {
 		return llvm.Type{}, false
 	}
 	elem := field.Elem()
@@ -603,7 +605,7 @@ func (lfc *LLVMFuncContext) llvmTernaryIntrinsic(v *Value, name string) llvm.Val
 // contract with its parent. ARM64 first reduces these immediate negation forms
 // to FMUL/FNMUL; AMD64 passes allowNeg=false because its contraction rule only
 // matches MUL directly.
-func llvmContractionMul(v *Value, mulOp, negOp Op, allowNeg bool) *Value {
+func llvmContractionMul(v *Value, mulOp, negOp ssaop.Op, allowNeg bool) *Value {
 	if allowNeg && v.Op == negOp {
 		v = v.Args[0]
 	}
@@ -629,18 +631,18 @@ func setLLVMContract(v llvm.Value) {
 // Round32F and Round64F, conversions, calls, and other explicit SSA values do
 // not match a product here and therefore remain rounding boundaries.
 func (lfc *LLVMFuncContext) allowLLVMContraction(v *Value, result llvm.Value) {
-	var mulOp, negOp Op
+	var mulOp, negOp ssaop.Op
 	switch v.Op {
-	case OpAdd32F, OpSub32F:
-		mulOp, negOp = OpMul32F, OpNeg32F
-	case OpAdd64F, OpSub64F:
-		mulOp, negOp = OpMul64F, OpNeg64F
+	case ssaop.OpAdd32F, ssaop.OpSub32F:
+		mulOp, negOp = ssaop.OpMul32F, ssaop.OpNeg32F
+	case ssaop.OpAdd64F, ssaop.OpSub64F:
+		mulOp, negOp = ssaop.OpMul64F, ssaop.OpNeg64F
 	default:
 		return
 	}
 
 	var products []*Value
-	switch lfc.F.Config.arch {
+	switch lfc.F.Config.Arch {
 	case "arm64":
 		// ARM64.rules contracts Add/Sub with FMUL/FNMUL for f32 and f64.
 		for _, arg := range v.Args {
@@ -650,7 +652,7 @@ func (lfc *LLVMFuncContext) allowLLVMContraction(v *Value, result llvm.Value) {
 		}
 	case "amd64":
 		// AMD64.rules contracts only Add with MUL at GOAMD64 v3 and above.
-		if buildcfg.GOAMD64 < 3 || (v.Op != OpAdd32F && v.Op != OpAdd64F) {
+		if buildcfg.GOAMD64 < 3 || (v.Op != ssaop.OpAdd32F && v.Op != ssaop.OpAdd64F) {
 			return
 		}
 		for _, arg := range v.Args {
@@ -661,7 +663,7 @@ func (lfc *LLVMFuncContext) allowLLVMContraction(v *Value, result llvm.Value) {
 	default:
 		return
 	}
-	if len(products) == 0 || !v.Block.Func.useFMA(v) {
+	if len(products) == 0 || !v.Block.Func.UseFMA(v) {
 		return
 	}
 
@@ -775,12 +777,12 @@ func (lfc *LLVMFuncContext) unsignedMulOver(v *Value) llvm.Value {
 
 func (lfc *LLVMFuncContext) currentG(v *Value) llvm.Value {
 	abi := lfc.F.OwnAux.ABI().Which()
-	register, ok := llvmCurrentGRegister(lfc.F.Config.arch, abi)
+	register, ok := llvmCurrentGRegister(lfc.F.Config.Arch, abi)
 	if !ok {
-		if lfc.F.Config.arch == "amd64" && abi != obj.ABIInternal {
+		if lfc.F.Config.Arch == "amd64" && abi != obj.ABIInternal {
 			v.Fatalf("GetG is unsupported for LLVM amd64 ABI %v; ABI0 must load g from TLS", abi)
 		}
-		v.Fatalf("GetG is unsupported for LLVM target %s", lfc.F.Config.arch)
+		v.Fatalf("GetG is unsupported for LLVM target %s", lfc.F.Config.Arch)
 	}
 
 	i64 := GlobalCtxt.Int64Type()
@@ -822,7 +824,7 @@ func (lfc *LLVMFuncContext) publicationBarrier(v *Value) llvm.Value {
 		v.Fatalf("PubBarrier has an invalid memory operand")
 	}
 	lfc.GenLV(v.Args[0])
-	switch lfc.F.Config.arch {
+	switch lfc.F.Config.Arch {
 	case "amd64":
 		// Stores are already ordered on x86. A release fence is a compiler
 		// barrier and lowers without a machine instruction on this target.
@@ -836,7 +838,7 @@ func (lfc *LLVMFuncContext) publicationBarrier(v *Value) llvm.Value {
 		// target-level publication-barrier contract.
 		return lfc.b.CreateCall(sig, fn, []llvm.Value{llvm.ConstInt(i32, 0xe, false)}, "")
 	default:
-		v.Fatalf("PubBarrier is unsupported for LLVM target %s", lfc.F.Config.arch)
+		v.Fatalf("PubBarrier is unsupported for LLVM target %s", lfc.F.Config.Arch)
 		return llvm.Value{}
 	}
 }
@@ -865,8 +867,8 @@ func (lfc *LLVMFuncContext) unsignedDiv128By64(v *Value) llvm.Value {
 	if hi.Type() != i64 || lo.Type() != i64 || divisor.Type() != i64 {
 		v.Fatalf("%s requires three i64 operands", v.Op)
 	}
-	if lfc.F.Config.arch != "amd64" {
-		v.Fatalf("%s is unsupported for LLVM target %s", v.Op, lfc.F.Config.arch)
+	if lfc.F.Config.Arch != "amd64" {
+		v.Fatalf("%s is unsupported for LLVM target %s", v.Op, lfc.F.Config.Arch)
 	}
 
 	resultType := getLLVMType(v.Type)
@@ -918,7 +920,7 @@ func (lfc *LLVMFuncContext) selectPureTuple(v, src *Value, sel int) llvm.Value {
 	// function's second result has Go type bool. Native backends turn the
 	// overflow flag into that bool while lowering the select. Do the same here
 	// rather than letting the carrier type escape into subsequent bool phis.
-	if sel == 1 && (src.Op == OpMul32uover || src.Op == OpMul64uover) && v.Type.IsBoolean() && result.Type().TypeKind() == llvm.IntegerTypeKind {
+	if sel == 1 && (src.Op == ssaop.OpMul32uover || src.Op == ssaop.OpMul64uover) && v.Type.IsBoolean() && result.Type().TypeKind() == llvm.IntegerTypeKind {
 		return lfc.llvmCondition(result, v.String()+".i1")
 	}
 	v.Fatalf("%s source %s field %d has LLVM kind %v, want %v for Go type %v", v.Op, src.Op, sel, result.Type().TypeKind(), getLLVMType(v.Type).TypeKind(), v.Type)
@@ -972,8 +974,8 @@ func (lfc *LLVMFuncContext) trailingZeros(v *Value) llvm.Value {
 	i1 := GlobalCtxt.Int1Type()
 	sig := llvm.FunctionType(x.Type(), []llvm.Type{x.Type(), i1}, false)
 	fn := getOrInsertLLVMIntrinsic("llvm.cttz.i"+fmt.Sprint(bits), sig)
-	isZeroPoison := v.Op == OpCtz8NonZero || v.Op == OpCtz16NonZero ||
-		v.Op == OpCtz32NonZero || v.Op == OpCtz64NonZero
+	isZeroPoison := v.Op == ssaop.OpCtz8NonZero || v.Op == ssaop.OpCtz16NonZero ||
+		v.Op == ssaop.OpCtz32NonZero || v.Op == ssaop.OpCtz64NonZero
 	zeroPoisonFlag := uint64(0)
 	if isZeroPoison {
 		zeroPoisonFlag = 1
@@ -1075,7 +1077,7 @@ func (lfc *LLVMFuncContext) callerSP(v *Value) llvm.Value {
 
 	ptr := GlobalCtxt.PointerType(0)
 	var sp llvm.Value
-	switch lfc.F.Config.arch {
+	switch lfc.F.Config.Arch {
 	case "arm64":
 		// AArch64 implements sponentry as a fixed frame object at offset zero,
 		// which remains the entry SP after fixed or dynamically chosen frames.
@@ -1090,7 +1092,7 @@ func (lfc *LLVMFuncContext) callerSP(v *Value) llvm.Value {
 		offset := llvm.ConstInt(getLLVMType(types.Types[types.TUINTPTR]), uint64(lfc.F.Config.PtrSize), false)
 		sp = lfc.b.CreateGEP(GlobalCtxt.Int8Type(), returnSlot, []llvm.Value{offset}, v.String()+".ptr")
 	default:
-		v.Fatalf("GetCallerSP is unsupported for LLVM target %s", lfc.F.Config.arch)
+		v.Fatalf("GetCallerSP is unsupported for LLVM target %s", lfc.F.Config.Arch)
 	}
 
 	want := getLLVMType(v.Type)
@@ -1180,7 +1182,7 @@ func (lfc *LLVMFuncContext) llvmAddressPointer(v *Value, address llvm.Value, add
 
 func (lfc *LLVMFuncContext) cgoUnsafeArgAddress(name *ir.Name, llvmName string) llvm.Value {
 	if lfc.F.OwnAux.ABI().Which() != obj.ABI0 {
-		lfc.F.fe.Fatalf(name.Pos(), "cgo unsafe argument frame requires ABI0")
+		lfc.F.Fe.Fatalf(name.Pos(), "cgo unsafe argument frame requires ABI0")
 	}
 
 	if lfc.ABI0FrameBase.IsNil() {
@@ -1189,7 +1191,7 @@ func (lfc *LLVMFuncContext) cgoUnsafeArgAddress(name *ir.Name, llvmName string) 
 	}
 	offset := name.FrameOffset()
 	if offset < 0 {
-		lfc.F.fe.Fatalf(name.Pos(), "cgo unsafe argument %v has negative ABI0 frame offset %d", name, offset)
+		lfc.F.Fe.Fatalf(name.Pos(), "cgo unsafe argument %v has negative ABI0 frame offset %d", name, offset)
 	}
 	if offset == 0 {
 		return lfc.ABI0FrameBase
@@ -1211,9 +1213,9 @@ func llvmMemoryOpInfo(v *Value) (int64, int) {
 	// LLVM lowering runs after the complete writebarrier pass. At this point a
 	// pointer-containing heap Zero/Move is the raw memory operation that follows
 	// its wbZero/wbMove helper; stack destinations need no helper. The unexpanded
-	// OpZeroWB/OpMoveWB forms remain unsupported by GenLV and therefore fail
+	// ssaop.OpZeroWB/ssaop.OpMoveWB forms remain unsupported by GenLV and therefore fail
 	// closed rather than bypassing the write barrier.
-	size := auxIntToInt64(v.AuxInt)
+	size := AuxIntToInt64(v.AuxInt)
 	if size < 0 {
 		v.Fatalf("%s has negative size %d", v.Op, size)
 	}
@@ -1242,7 +1244,7 @@ func (lfc *LLVMFuncContext) llvmMemoryPointer(v *Value, arg int) llvm.Value {
 
 func (lfc *LLVMFuncContext) llvmLoadPointer(v *Value) llvm.Value {
 	addr := lfc.GenLV(v.Args[0])
-	if v.Op == OpDereference {
+	if v.Op == ssaop.OpDereference {
 		if key, ok := lfc.DeferResultKeys[v.Args[0].ID]; ok {
 			home, ok := lfc.Locals[key]
 			if !ok {
@@ -1263,10 +1265,10 @@ func (lfc *LLVMFuncContext) llvmLoadPointer(v *Value) llvm.Value {
 func (lfc *LLVMFuncContext) isDeferResultAddress(v *Value) bool {
 	for v != nil {
 		switch v.Op {
-		case OpLocalAddr:
+		case ssaop.OpLocalAddr:
 			_, key := llvmLocalName(v)
 			return lfc.DeferResults[key]
-		case OpOffPtr, OpAddPtr, OpPtrIndex, OpCopy:
+		case ssaop.OpOffPtr, ssaop.OpAddPtr, ssaop.OpPtrIndex, ssaop.OpCopy:
 			if len(v.Args) == 0 {
 				return false
 			}
@@ -1281,11 +1283,11 @@ func (lfc *LLVMFuncContext) isDeferResultAddress(v *Value) bool {
 func (lfc *LLVMFuncContext) isOpenDeferAddress(v *Value) bool {
 	for v != nil {
 		switch v.Op {
-		case OpLocalAddr:
+		case ssaop.OpLocalAddr:
 			_, key := llvmLocalName(v)
 			return (lfc.HasOpenDeferBits && key == lfc.OpenDeferBits) ||
 				lfc.OpenDeferSlots[key] != 0
-		case OpOffPtr, OpAddPtr, OpPtrIndex, OpCopy:
+		case ssaop.OpOffPtr, ssaop.OpAddPtr, ssaop.OpPtrIndex, ssaop.OpCopy:
 			if len(v.Args) == 0 {
 				return false
 			}
@@ -1509,10 +1511,10 @@ func (lfc *LLVMFuncContext) addPointerOffset(v *Value, pointer llvm.Value) llvm.
 	element := GlobalCtxt.Int8Type()
 	if offset.Uses == 1 && offset.Type.Size() == int64(types.PtrSize) {
 		switch offset.Op {
-		case OpLsh64x64, OpLsh64x32, OpLsh64x16, OpLsh64x8,
-			OpLsh32x64, OpLsh32x32, OpLsh32x16, OpLsh32x8:
+		case ssaop.OpLsh64x64, ssaop.OpLsh64x32, ssaop.OpLsh64x16, ssaop.OpLsh64x8,
+			ssaop.OpLsh32x64, ssaop.OpLsh32x32, ssaop.OpLsh32x16, ssaop.OpLsh32x8:
 			count := offset.Args[1]
-			if count.isGenericIntConst() && count.AuxInt > 0 && count.AuxInt < int64(min(32, types.PtrSize*8)) {
+			if count.IsGenericIntConst() && count.AuxInt > 0 && count.AuxInt < int64(min(32, types.PtrSize*8)) {
 				// GEP scales its index modulo the pointer index width. Folding
 				// a narrower shift would lose its earlier integer wraparound.
 				// Keep shared offsets explicit and limit the scale to LLVM's
@@ -1552,7 +1554,7 @@ func (lfc *LLVMFuncContext) shift(v *Value, kind llvmShiftKind) llvm.Value {
 		shifted = lfc.b.CreateLShr(x, normalized, v.String()+".shift")
 	}
 	result := shifted
-	if !auxIntToBool(v.AuxInt) {
+	if !AuxIntToBool(v.AuxInt) {
 		width := llvm.ConstInt(count.Type(), uint64(xBits), false)
 		inRange := lfc.b.CreateICmp(llvm.IntULT, count, width, v.String()+".inrange")
 		var outOfRange llvm.Value
@@ -1763,7 +1765,7 @@ func (lfc *LLVMFuncContext) simdAndNot(v *Value, info goALLCSIMDOpInfo, laneType
 	// simdgen records the API-to-instruction operand permutation per
 	// architecture. Recover the API-level order before expressing the operation
 	// as target-independent LLVM IR.
-	switch order := info.archInfo(lfc.F.Config.arch).operandOrder; order {
+	switch order := info.archInfo(lfc.F.Config.Arch).operandOrder; order {
 	case "":
 	case "21":
 		x, y = y, x
@@ -1875,7 +1877,7 @@ func (lfc *LLVMFuncContext) simdMulHigh(v *Value, info goALLCSIMDOpInfo, laneTyp
 }
 
 func (lfc *LLVMFuncContext) simdMulSign(v *Value, laneType llvm.Type, lanes int, laneBits int) llvm.Value {
-	if lfc.F.Config.arch != "amd64" {
+	if lfc.F.Config.Arch != "amd64" {
 		v.Fatalf("%s generated SIMD sign multiply is only available on amd64", v.Op)
 	}
 	x, y := lfc.simdLaneOperands(v, laneType, lanes)
@@ -2033,7 +2035,9 @@ func (lfc *LLVMFuncContext) lowerGeneratedSIMD(v *Value) (llvm.Value, bool) {
 		return finish(lfc.simdDynamicShuffle(v, info, laneType, lanes))
 	case goALLCSIMDLowerPermute32_128, goALLCSIMDLowerPermuteLow16_128, goALLCSIMDLowerPermuteHigh16_128, goALLCSIMDLowerConcatSelect128, goALLCSIMDLowerConcatPermute128, goALLCSIMDLowerConcatShiftBytes128:
 		return finish(lfc.simdImmediateShuffle(v, info, laneType, lanes))
-	case goALLCSIMDLowerGetLow, goALLCSIMDLowerGetHigh, goALLCSIMDLowerSetLow, goALLCSIMDLowerSetHigh, goALLCSIMDLowerBroadcastLow, goALLCSIMDLowerInterleaveLow, goALLCSIMDLowerInterleaveHigh, goALLCSIMDLowerInterleaveLow128, goALLCSIMDLowerInterleaveHigh128, goALLCSIMDLowerConcatEven, goALLCSIMDLowerConcatOdd, goALLCSIMDLowerInterleaveEven, goALLCSIMDLowerInterleaveOdd:
+	case goALLCSIMDLowerMinPosUnsigned:
+		return finish(lfc.simdUnaryIntrinsic(v, laneType, lanes, "llvm.x86.sse41.phminposuw"))
+	case goALLCSIMDLowerEnlarge, goALLCSIMDLowerGetLow, goALLCSIMDLowerGetHigh, goALLCSIMDLowerSetLow, goALLCSIMDLowerSetHigh, goALLCSIMDLowerBroadcastLow, goALLCSIMDLowerInterleaveLow, goALLCSIMDLowerInterleaveHigh, goALLCSIMDLowerInterleaveLow128, goALLCSIMDLowerInterleaveHigh128, goALLCSIMDLowerConcatEven, goALLCSIMDLowerConcatOdd, goALLCSIMDLowerInterleaveEven, goALLCSIMDLowerInterleaveOdd:
 		return finish(lfc.simdStaticShuffle(v, info, laneType, lanes))
 	case goALLCSIMDLowerExtendInteger, goALLCSIMDLowerTruncateInteger:
 		return finish(lfc.simdIntegerConversion(v, info, laneType, lanes))
@@ -2110,7 +2114,7 @@ func (lfc *LLVMFuncContext) lowerGeneratedSIMD(v *Value) (llvm.Value, bool) {
 			return finish(lfc.simdBinary(v, laneType, lanes, lfc.b.CreateFAdd))
 		}
 		return finish(lfc.simdBinary(v, laneType, lanes, lfc.b.CreateAdd))
-	case goALLCSIMDLowerPairAdd, goALLCSIMDLowerPairSub, goALLCSIMDLowerPairAdd128, goALLCSIMDLowerPairSub128, goALLCSIMDLowerPairSAddSat, goALLCSIMDLowerPairSSubSat, goALLCSIMDLowerPairSAddSat128, goALLCSIMDLowerPairSSubSat128:
+	case goALLCSIMDLowerPairMin, goALLCSIMDLowerPairMax, goALLCSIMDLowerPairAdd, goALLCSIMDLowerPairSub, goALLCSIMDLowerPairAdd128, goALLCSIMDLowerPairSub128, goALLCSIMDLowerPairSAddSat, goALLCSIMDLowerPairSSubSat, goALLCSIMDLowerPairSAddSat128, goALLCSIMDLowerPairSSubSat128:
 		return finish(lfc.simdHorizontal(v, info, laneType, lanes))
 	case goALLCSIMDLowerDotPairs:
 		return finish(lfc.simdDotPairs(v, laneType, lanes))
@@ -2296,6 +2300,14 @@ func (lfc *LLVMFuncContext) lowerGeneratedSIMD(v *Value) (llvm.Value, bool) {
 		return finish(lfc.simdMulWiden(v, info, laneType, lanes))
 	case goALLCSIMDLowerCarrylessMulWidenLow:
 		x, y := lfc.simdLaneOperands(v, laneType, lanes)
+		if laneBits == 8 {
+			// PMULL on eight byte lanes is part of baseline Advanced SIMD.
+			mask := llvmVectorShuffleMask(0, 1, 2, 3, 4, 5, 6, 7)
+			x = lfc.b.CreateShuffleVector(x, llvm.ConstNull(x.Type()), mask, v.String()+".x.low")
+			y = lfc.b.CreateShuffleVector(y, llvm.ConstNull(y.Type()), mask, v.String()+".y.low")
+			fn := getLLVMIntrinsicDeclaration("llvm.aarch64.neon.pmull", llvm.VectorType(GlobalCtxt.Int16Type(), 8))
+			return finish(lfc.simdLaneResult(v, lfc.b.CreateCall(fn.GlobalValueType(), fn, []llvm.Value{x, y}, v.String()+".product")))
+		}
 		zero := llvm.ConstInt(GlobalCtxt.Int32Type(), 0, false)
 		x = lfc.b.CreateExtractElement(x, zero, v.String()+".x.low")
 		y = lfc.b.CreateExtractElement(y, zero, v.String()+".y.low")
@@ -2650,7 +2662,7 @@ func (lfc *LLVMFuncContext) simdFloatConversion(v *Value, info goALLCSIMDOpInfo,
 	resultType := llvm.VectorType(resultLane, lanes)
 	var result llvm.Value
 	if info.lane == goALLCSIMDLaneFloat && resultKind != goALLCSIMDLaneFloat {
-		switch lfc.F.Config.arch {
+		switch lfc.F.Config.Arch {
 		case "amd64":
 			result = lfc.simdAMD64FloatToInteger(v, x, resultKind, bits, resultLanes)
 		case "arm64":
@@ -2829,7 +2841,7 @@ func (lfc *LLVMFuncContext) amd64ShuffleLowWords(v *Value) llvm.Value {
 	}
 	wordsType := llvm.VectorType(GlobalCtxt.Int16Type(), 8)
 	words := lfc.b.CreateBitCast(src, wordsType, v.String()+".words")
-	control := uint8(auxIntToInt64(v.AuxInt))
+	control := uint8(AuxIntToInt64(v.AuxInt))
 	shuffled := lfc.b.CreateShuffleVector(
 		words,
 		llvm.Undef(wordsType),
@@ -2918,7 +2930,7 @@ func (lfc *LLVMFuncContext) FinishPhi() {
 
 	for _, BB := range lfc.F.Blocks {
 		for _, v := range BB.Values {
-			if v.Op != OpPhi {
+			if v.Op != ssaop.OpPhi {
 				continue
 			}
 			if v.Type.IsMemory() {
@@ -2938,7 +2950,7 @@ func (lfc *LLVMFuncContext) FinishPhi() {
 				lfc.b.SetInsertPointBefore(terminator)
 				lfc.setDebugLocation(v.Pos)
 				var incomingLVal llvm.Value
-				if incoming.Op == OpSP {
+				if incoming.Op == ssaop.OpSP {
 					// SP denotes the physical stack pointer at the point of use,
 					// so a phi observes it on the corresponding incoming edge.
 					incomingLVal = lfc.GenLV(incoming)
@@ -2984,13 +2996,13 @@ func (lfc *LLVMFuncContext) paramForArgNameAndType(name *ir.Name) (llvm.Value, *
 			return value, lfc.F.OwnAux.TypeOfArg(int64(i))
 		}
 	}
-	lfc.F.fe.Fatalf(name.Pos(), "could not find LLVM parameter for %v", name)
+	lfc.F.Fe.Fatalf(name.Pos(), "could not find LLVM parameter for %v", name)
 	return llvm.Value{}, nil
 }
 
 func llvmIsMemorySource(value *Value, logical *types.Type) bool {
 	return types.Identical(value.Type, logical) &&
-		(value.Op == OpLoad || value.Op == OpDereference) && len(value.Args) != 0
+		(value.Op == ssaop.OpLoad || value.Op == ssaop.OpDereference) && len(value.Args) != 0
 }
 
 func llvmCanForwardMemorySource(v, value *Value, logical *types.Type) bool {
@@ -3161,7 +3173,7 @@ func (lfc *LLVMFuncContext) aggregate(v *Value, args []*Value) llvm.Value {
 				elementType = types.FloatForComplex(v.Type)
 			case types.TINTER:
 				// Go SSA represents an interface's itab/type word as uintptr,
-				// but OpAddr may still expose a semantic pointer. Keep the
+				// but ssaop.OpAddr may still expose a semantic pointer. Keep the
 				// interface carrier integer-typed so statepoint liveness does
 				// not mistake immutable runtime metadata for a movable GC root.
 				value = lfc.reshapeLLVMValueToType(value, elementTypes[i], fmt.Sprintf("%s.field%d", v, i))
@@ -3485,7 +3497,7 @@ func llvmStaticCallSignature(aux *AuxCall, sig llvmFuncSignature) llvmFuncSignat
 }
 
 func (lfc *LLVMFuncContext) staticCall(v *Value) llvm.Value {
-	aux := auxToCall(v.Aux)
+	aux := AuxToCall(v.Aux)
 	if aux == nil || aux.Fn == nil {
 		v.Fatalf("static call has no target")
 	}
@@ -3530,7 +3542,7 @@ func (lfc *LLVMFuncContext) staticCall(v *Value) llvm.Value {
 }
 
 func (lfc *LLVMFuncContext) indirectCall(v *Value, argStart int, closureContext bool) llvm.Value {
-	aux := auxToCall(v.Aux)
+	aux := AuxToCall(v.Aux)
 	if aux == nil {
 		v.Fatalf("indirect call has no ABI information")
 	}
@@ -3629,24 +3641,24 @@ func llvmFunctionUsesClosureContext(f *Func) bool {
 	usesContext := false
 	for _, b := range f.Blocks {
 		for _, v := range b.Values {
-			if v.Op == OpGetClosurePtr {
+			if v.Op == ssaop.OpGetClosurePtr {
 				usesContext = true
 			}
 		}
 	}
 	needContext := f.OwnAux.Fn.NeedCtxt()
-	// A live OpGetClosurePtr reads REGCTXT directly and therefore requires the
+	// A live ssaop.OpGetClosurePtr reads REGCTXT directly and therefore requires the
 	// hidden LLVM nest parameter even for the intrinsic's own body. NeedCtxt is
 	// still authoritative when early deadcode removes an otherwise unused op.
 	hasContext := usesContext || needContext
 	if hasContext && f.OwnAux.ABI().Which() != obj.ABIInternal {
-		f.fe.Fatalf(f.Entry.Pos, "closure context on unsupported ABI %v for %s", f.OwnAux.ABI().Which(), f.Name)
+		f.Fe.Fatalf(f.Entry.Pos, "closure context on unsupported ABI %v for %s", f.OwnAux.ABI().Which(), f.Name)
 	}
 	return hasContext
 }
 
 func llvmLocalName(v *Value) (*ir.Name, llvmLocalKey) {
-	sym := auxToSym(v.Aux)
+	sym := AuxToSym(v.Aux)
 	name, ok := sym.(*ir.Name)
 	if !ok {
 		v.Fatalf("local address has no stack symbol")
@@ -3696,7 +3708,7 @@ func (lfc *LLVMFuncContext) panicBounds(v *Value) llvm.Value {
 }
 
 func (lfc *LLVMFuncContext) llvmWriteBarrier(v *Value) llvm.Value {
-	entries := auxIntToInt64(v.AuxInt)
+	entries := AuxIntToInt64(v.AuxInt)
 	if entries < 1 || entries > 8 {
 		v.Fatalf("write barrier requests %d buffer entries", entries)
 	}
@@ -3717,8 +3729,8 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 	if lfc.AddressOnlyLoads[v.ID] {
 		v.Fatalf("LLVM value requested for an address-only ABI load")
 	}
-	if v.Op == OpSP {
-		// OpSP is a zero-width fixed-register value in Go SSA, not a snapshot
+	if v.Op == ssaop.OpSP {
+		// ssaop.OpSP is a zero-width fixed-register value in Go SSA, not a snapshot
 		// of SP at its entry-block definition. LocalAddr consumes it only as an
 		// addressing token and never calls GenLV. For a real value consumer,
 		// observe the physical SP at the consumer's insertion point and do not
@@ -3756,40 +3768,40 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		lfc.Vs[v.ID] = generated
 		return generated
 	}
-	if helper, ok := llvmSIMDHelperInfo(v); ok && lfc.F.Config.arch == "amd64" {
+	if helper, ok := llvmSIMDHelperInfo(v); ok && lfc.F.Config.Arch == "amd64" {
 		result := lfc.lowerSIMDHelper(v, helper)
 		lfc.requireSIMDCPUFeature(v)
 		lfc.Vs[v.ID] = result
 		return result
 	}
 	switch v.Op {
-	case OpInitMem, OpSB, OpWBend:
+	case ssaop.OpInitMem, ssaop.OpSB, ssaop.OpWBend:
 		// LLVM models memory ordering through instruction dependencies, not an
 		// explicit SSA memory value. SB is only an address-space token here.
-	case OpInlMark:
+	case ssaop.OpInlMark:
 		lfc.emitInlineMark(v)
-	case OpUnknown:
+	case ssaop.OpUnknown:
 		// SSA construction leaves Unknown values only in dead code. Preserve
 		// their "value does not matter" semantics as LLVM undef; live Go
 		// values are resolved before this point.
 		if !v.Type.IsMemory() && v.Type != types.TypeInvalid {
 			lVal = llvm.Undef(getLLVMType(v.Type))
 		}
-	case OpVarDef:
+	case ssaop.OpVarDef:
 		// Go liveness bookkeeping is not an LLVM memory effect. A later
 		// definition may reuse bytes initialized before this annotation.
 		lVal = arg0()
-	case OpVarLive:
+	case ssaop.OpVarLive:
 		lVal = arg0()
 		if name, ok := v.Aux.(*ir.Name); ok {
 			if slot, ok := lfc.Locals[llvmLocalKeyForName(name)]; ok && slot.Type.HasPointers() {
 				lfc.llvmKeepAlive(slot.Value)
 			}
 		}
-	case OpKeepAlive:
+	case ssaop.OpKeepAlive:
 		lVal = arg1()
 		lfc.llvmKeepAlive(arg0())
-	case OpLocalAddr:
+	case ssaop.OpLocalAddr:
 		if v.Uses == 0 {
 			break
 		}
@@ -3805,7 +3817,7 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 			lfc.llvmLifetimeStart(slot)
 		}
 		lVal = slot.Value
-	case OpGetClosurePtr:
+	case ssaop.OpGetClosurePtr:
 		if lfc.ClosureContext.IsNil() {
 			v.Fatalf("closure context requested by a function without a closure ABI parameter")
 		}
@@ -3816,13 +3828,13 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		} else if want.TypeKind() != llvm.PointerTypeKind {
 			v.Fatalf("closure context has unsupported LLVM result type")
 		}
-	case OpGetG:
+	case ssaop.OpGetG:
 		lVal = lfc.currentG(v)
-	case OpGetCallerPC:
+	case ssaop.OpGetCallerPC:
 		lVal = lfc.callerPC(v)
-	case OpGetCallerSP:
+	case ssaop.OpGetCallerSP:
 		lVal = lfc.callerSP(v)
-	case OpAddr:
+	case ssaop.OpAddr:
 		sym, ok := v.Aux.(*obj.LSym)
 		if !ok {
 			v.Fatalf("global address has non-LSym auxiliary %T", v.Aux)
@@ -3831,7 +3843,7 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		if llvmNotInHeapPointer(v.Type) {
 			lVal = lfc.observePointerAddress(lVal, getLLVMType(v.Type), v.String())
 		}
-	case OpHasCPUFeature:
+	case ssaop.OpHasCPUFeature:
 		// The generic op is deliberately emitted before architecture lowering.
 		// Match AMD64LoweredHasCPUFeature by loading the runtime's byte flag and
 		// normalizing it to a Go bool. Keeping this generic also lets LLVM choose
@@ -3845,35 +3857,35 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		lfc.markCPUFeatureGuard(v, flag)
 		cond := lfc.b.CreateICmp(llvm.IntNE, flag, llvm.ConstInt(flag.Type(), 0, false), v.String()+".i1")
 		lVal = cond
-	case OpArg:
+	case ssaop.OpArg:
 		lVal = lfc.paramForArg(v)
 		lVal.SetName(v.Aux.(*ir.Name).Sym().Name)
-	case OpArgIntReg, OpArgFloatReg:
+	case ssaop.OpArgIntReg, ssaop.OpArgFloatReg:
 		lVal = lfc.registerArgument(v)
-	case OpEmpty:
+	case ssaop.OpEmpty:
 		if v.Type.Size() != 0 || len(v.Args) != 0 || v.Type.IsMemory() || v.Type.IsVoid() {
 			v.Fatalf("Empty has invalid type %v or %d arguments", v.Type, len(v.Args))
 		}
 		lVal = llvm.Undef(getLLVMType(v.Type))
-	case OpConst8, OpConst16, OpConst32, OpConst64:
+	case ssaop.OpConst8, ssaop.OpConst16, ssaop.OpConst32, ssaop.OpConst64:
 		// AuxInt already carries the two's-complement bit pattern. Asking LLVM
 		// to sign-extend the uint64 representation of a negative value makes
 		// APInt reject it as an out-of-range signed host integer. Masking to
 		// the SSA type width also avoids presenting a sign-extended host value
 		// as an out-of-range unsigned i8/i16/i32.
-		lVal = llvmConstInt(v.Type, auxIntToInt64(v.AuxInt))
-	case OpConstBool:
+		lVal = llvmConstInt(v.Type, AuxIntToInt64(v.AuxInt))
+	case ssaop.OpConstBool:
 		lVal = llvm.ConstInt(getLLVMValueType(v.Type), uint64(v.AuxInt), false)
-	case OpConst32F:
-		lVal = llvm.ConstFloat(getLLVMType(v.Type), float64(auxIntToFloat32(v.AuxInt)))
-	case OpConst64F:
-		lVal = llvm.ConstFloat(getLLVMType(v.Type), auxIntToFloat64(v.AuxInt))
-	case OpConstNil:
+	case ssaop.OpConst32F:
+		lVal = llvm.ConstFloat(getLLVMType(v.Type), float64(AuxIntToFloat32(v.AuxInt)))
+	case ssaop.OpConst64F:
+		lVal = llvm.ConstFloat(getLLVMType(v.Type), AuxIntToFloat64(v.AuxInt))
+	case ssaop.OpConstNil:
 		lVal = llvm.ConstNull(getLLVMType(v.Type))
-	case OpConstInterface, OpConstSlice:
+	case ssaop.OpConstInterface, ssaop.OpConstSlice:
 		lVal = llvm.ConstNull(getLLVMType(v.Type))
-	case OpConstString:
-		str := auxToString(v.Aux)
+	case ssaop.OpConstString:
+		str := AuxToString(v.Aux)
 		strData := llvm.ConstString(str, false)
 		strVal := llvm.AddGlobal(CurrentModule, strData.Type(), ".str")
 		strVal.SetInitializer(strData)
@@ -3882,150 +3894,162 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		strVal.SetGlobalConstant(true)
 		strLen := llvm.ConstInt(getLLVMType(types.Types[types.TINT]), uint64(len(str)), false)
 		lVal = llvm.ConstStruct([]llvm.Value{strVal, strLen}, false)
-	case OpMakeTuple:
+	case ssaop.OpMakeTuple:
 		lVal = lfc.aggregate(v, v.Args)
-	case OpZeroSIMD:
+	case ssaop.OpZeroSIMD:
 		lVal = llvm.ConstNull(getLLVMType(v.Type))
-	case OpAdd64, OpAdd32, OpAdd16, OpAdd8:
+	case ssaop.OpAdd64, ssaop.OpAdd32, ssaop.OpAdd16, ssaop.OpAdd8:
 		lVal = lfc.b.CreateAdd(arg0(), arg1(), v.String())
-	case OpAdd64carry:
+	case ssaop.OpAdd64carry:
 		lVal = lfc.carryBorrow(v, "llvm.uadd.with.overflow.i64")
-	case OpAdd32F, OpAdd64F:
+	case ssaop.OpAdd32F, ssaop.OpAdd64F:
 		lVal = lfc.b.CreateFAdd(arg0(), arg1(), v.String())
 		lfc.allowLLVMContraction(v, lVal)
-	case OpSub64, OpSub32, OpSub16, OpSub8:
+	case ssaop.OpSub64, ssaop.OpSub32, ssaop.OpSub16, ssaop.OpSub8:
 		lVal = lfc.b.CreateSub(arg0(), arg1(), v.String())
-	case OpSub64borrow:
+	case ssaop.OpSub64borrow:
 		lVal = lfc.carryBorrow(v, "llvm.usub.with.overflow.i64")
-	case OpSub32F, OpSub64F:
+	case ssaop.OpSub32F, ssaop.OpSub64F:
 		lVal = lfc.b.CreateFSub(arg0(), arg1(), v.String())
 		lfc.allowLLVMContraction(v, lVal)
-	case OpMul64, OpMul32, OpMul16, OpMul8:
+	case ssaop.OpMul64, ssaop.OpMul32, ssaop.OpMul16, ssaop.OpMul8:
 		lVal = lfc.b.CreateMul(arg0(), arg1(), v.String())
-	case OpMul64uhilo:
+	case ssaop.OpMul64uhilo:
 		lVal = lfc.unsignedMul64HiLo(v)
-	case OpMul32uover, OpMul64uover:
+	case ssaop.OpMul32uover, ssaop.OpMul64uover:
 		lVal = lfc.unsignedMulOver(v)
-	case OpHmul32, OpHmul64:
+	case ssaop.OpHmul32, ssaop.OpHmul64:
 		lVal = lfc.highMultiply(v, true)
-	case OpHmul32u, OpHmul64u:
+	case ssaop.OpHmul32u, ssaop.OpHmul64u:
 		lVal = lfc.highMultiply(v, false)
-	case OpAvg32u, OpAvg64u:
+	case ssaop.OpAvg32u, ssaop.OpAvg64u:
 		lVal = lfc.unsignedAverage(v)
-	case OpAMD64MOVQi2f:
+	case ssaop.OpAMD64MOVQi2f:
 		lVal = lfc.amd64MoveQIntToFP(v)
-	case OpAMD64MOVQf2i, OpAMD64MOVLi2f, OpAMD64MOVLf2i:
+	case ssaop.OpAMD64MOVQf2i, ssaop.OpAMD64MOVLi2f, ssaop.OpAMD64MOVLf2i:
 		// These are raw register-bank transfers, not numeric conversions.
 		lVal = lfc.b.CreateBitCast(arg0(), getLLVMType(v.Type), v.String())
-	case OpAMD64PUNPCKLBW:
+	case ssaop.OpAMD64PUNPCKLBW:
 		lVal = lfc.amd64UnpackLowBytes(v)
-	case OpAMD64PSHUFLW:
+	case ssaop.OpAMD64PSHUFLW:
 		lVal = lfc.amd64ShuffleLowWords(v)
-	case OpAMD64PSHUFBbroadcast, OpAMD64VPBROADCASTB:
+	case ssaop.OpAMD64PSHUFBbroadcast, ssaop.OpAMD64VPBROADCASTB:
 		lVal = lfc.amd64BroadcastByte(v)
-	case OpAMD64PSIGNB:
+	case ssaop.OpAMD64PSIGNB:
 		lVal = lfc.amd64SignBytes(v)
-	case OpAMD64PCMPEQB:
+	case ssaop.OpAMD64PCMPEQB:
 		lVal = lfc.amd64CompareEqualBytes(v)
-	case OpAMD64PMOVMSKB:
+	case ssaop.OpAMD64PMOVMSKB:
 		lVal = lfc.amd64MoveByteMask(v)
-	case OpMul32F, OpMul64F:
+	case ssaop.OpMul32F, ssaop.OpMul64F:
 		lVal = lfc.b.CreateFMul(arg0(), arg1(), v.String())
-	case OpDiv64, OpDiv32, OpDiv16, OpDiv8:
+	case ssaop.OpDiv64, ssaop.OpDiv32, ssaop.OpDiv16, ssaop.OpDiv8:
 		lVal = lfc.integerDiv(v, true, false)
-	case OpDiv64u, OpDiv32u, OpDiv16u, OpDiv8u:
+	case ssaop.OpDiv64u, ssaop.OpDiv32u, ssaop.OpDiv16u, ssaop.OpDiv8u:
 		lVal = lfc.integerDiv(v, false, false)
-	case OpDiv128u:
+	case ssaop.OpDiv128u:
 		lVal = lfc.unsignedDiv128By64(v)
-	case OpMod64, OpMod32, OpMod16, OpMod8:
+	case ssaop.OpMod64, ssaop.OpMod32, ssaop.OpMod16, ssaop.OpMod8:
 		lVal = lfc.integerDiv(v, true, true)
-	case OpMod64u, OpMod32u, OpMod16u, OpMod8u:
+	case ssaop.OpMod64u, ssaop.OpMod32u, ssaop.OpMod16u, ssaop.OpMod8u:
 		lVal = lfc.integerDiv(v, false, true)
-	case OpDiv32F, OpDiv64F:
+	case ssaop.OpDiv32F, ssaop.OpDiv64F:
 		lVal = lfc.b.CreateFDiv(arg0(), arg1(), v.String())
-	case OpAnd64, OpAnd32, OpAnd16, OpAnd8, OpAndB:
+	case ssaop.OpAndNotMask256, ssaop.OpAndNotMask512:
+		lVal = lfc.b.CreateAnd(arg0(), lfc.b.CreateNot(arg1(), v.String()+".not"), v.String())
+	case ssaop.OpIsNaNFloat32x4, ssaop.OpIsNaNFloat32x8, ssaop.OpIsNaNFloat32x16, ssaop.OpIsNaNFloat64x2, ssaop.OpIsNaNFloat64x4, ssaop.OpIsNaNFloat64x8:
+		bits, elem := 32, GlobalCtxt.FloatType()
+		switch v.Op {
+		case ssaop.OpIsNaNFloat64x2, ssaop.OpIsNaNFloat64x4, ssaop.OpIsNaNFloat64x8:
+			bits, elem = 64, GlobalCtxt.DoubleType()
+		}
+		n := int(v.Type.Size()) * 8 / bits
+		x := lfc.simdValueAs(v, v.Args[0], llvm.VectorType(elem, n), ".x")
+		cond := lfc.b.CreateFCmp(llvm.FloatUNO, x, x, v.String()+".isnan")
+		lVal = lfc.simdLaneResult(v, lfc.b.CreateSExt(cond, llvm.VectorType(GlobalCtxt.IntType(bits), n), v.String()+".mask"))
+	case ssaop.OpAndMask256, ssaop.OpAndMask512, ssaop.OpAnd64, ssaop.OpAnd32, ssaop.OpAnd16, ssaop.OpAnd8, ssaop.OpAndB:
 		lVal = lfc.b.CreateAnd(arg0(), arg1(), v.String())
-	case OpOr64, OpOr32, OpOr16, OpOr8, OpOrB:
+	case ssaop.OpOrMask256, ssaop.OpOrMask512, ssaop.OpOr64, ssaop.OpOr32, ssaop.OpOr16, ssaop.OpOr8, ssaop.OpOrB:
 		lVal = lfc.b.CreateOr(arg0(), arg1(), v.String())
-	case OpXor64, OpXor32, OpXor16, OpXor8:
+	case ssaop.OpXorMask256, ssaop.OpXorMask512, ssaop.OpXor64, ssaop.OpXor32, ssaop.OpXor16, ssaop.OpXor8:
 		lVal = lfc.b.CreateXor(arg0(), arg1(), v.String())
-	case OpCom64, OpCom32, OpCom16, OpCom8:
+	case ssaop.OpCom64, ssaop.OpCom32, ssaop.OpCom16, ssaop.OpCom8:
 		lVal = lfc.b.CreateNot(arg0(), v.String())
-	case OpNot:
+	case ssaop.OpNot:
 		zero := llvm.ConstInt(arg0().Type(), 0, false)
 		lVal = lfc.b.CreateICmp(llvm.IntEQ, arg0(), zero, v.String()+".i1")
-	case OpNeg64, OpNeg32, OpNeg16, OpNeg8:
+	case ssaop.OpNeg64, ssaop.OpNeg32, ssaop.OpNeg16, ssaop.OpNeg8:
 		lVal = lfc.b.CreateNeg(arg0(), v.String())
-	case OpNeg32F, OpNeg64F:
+	case ssaop.OpNeg32F, ssaop.OpNeg64F:
 		lVal = lfc.b.CreateFNeg(arg0(), v.String())
-	case OpSqrt:
+	case ssaop.OpSqrt:
 		lVal = lfc.llvmUnaryIntrinsic(v, "llvm.sqrt.f64")
-	case OpSqrt32:
+	case ssaop.OpSqrt32:
 		lVal = lfc.llvmUnaryIntrinsic(v, "llvm.sqrt.f32")
-	case OpAbs:
+	case ssaop.OpAbs:
 		lVal = lfc.llvmUnaryIntrinsic(v, "llvm.fabs.f64")
-	case OpFloor:
+	case ssaop.OpFloor:
 		lVal = lfc.llvmUnaryIntrinsic(v, "llvm.floor.f64")
-	case OpCeil:
+	case ssaop.OpCeil:
 		lVal = lfc.llvmUnaryIntrinsic(v, "llvm.ceil.f64")
-	case OpTrunc:
+	case ssaop.OpTrunc:
 		lVal = lfc.llvmUnaryIntrinsic(v, "llvm.trunc.f64")
-	case OpRound:
+	case ssaop.OpRound:
 		lVal = lfc.llvmUnaryIntrinsic(v, "llvm.round.f64")
-	case OpRoundToEven:
+	case ssaop.OpRoundToEven:
 		lVal = lfc.llvmUnaryIntrinsic(v, "llvm.roundeven.f64")
-	case OpMin64F:
+	case ssaop.OpMin64F:
 		lVal = lfc.llvmBinaryIntrinsic(v, "llvm.minimum.f64")
-	case OpMin32F:
+	case ssaop.OpMin32F:
 		lVal = lfc.llvmBinaryIntrinsic(v, "llvm.minimum.f32")
-	case OpMax64F:
+	case ssaop.OpMax64F:
 		lVal = lfc.llvmBinaryIntrinsic(v, "llvm.maximum.f64")
-	case OpMax32F:
+	case ssaop.OpMax32F:
 		lVal = lfc.llvmBinaryIntrinsic(v, "llvm.maximum.f32")
-	case OpFMA:
+	case ssaop.OpFMA:
 		lVal = lfc.llvmTernaryIntrinsic(v, "llvm.fma.f64")
-	case OpEq64, OpEq32, OpEq16, OpEq8, OpEqB:
+	case ssaop.OpEq64, ssaop.OpEq32, ssaop.OpEq16, ssaop.OpEq8, ssaop.OpEqB:
 		lVal = lfc.b.CreateICmp(llvm.IntEQ, arg0(), arg1(), v.String()+".i1")
-	case OpEqPtr:
+	case ssaop.OpEqPtr:
 		x, y := lfc.pointerComparisonOperands(v)
 		lVal = lfc.b.CreateICmp(llvm.IntEQ, x, y, v.String()+".i1")
-	case OpNeq64, OpNeq32, OpNeq16, OpNeq8, OpNeqB:
+	case ssaop.OpNeq64, ssaop.OpNeq32, ssaop.OpNeq16, ssaop.OpNeq8, ssaop.OpNeqB:
 		lVal = lfc.b.CreateICmp(llvm.IntNE, arg0(), arg1(), v.String()+".i1")
-	case OpNeqPtr:
+	case ssaop.OpNeqPtr:
 		x, y := lfc.pointerComparisonOperands(v)
 		lVal = lfc.b.CreateICmp(llvm.IntNE, x, y, v.String()+".i1")
-	case OpEqInter, OpNeqInter:
+	case ssaop.OpEqInter, ssaop.OpNeqInter:
 		x := lfc.b.CreateExtractValue(arg0(), 0, v.String()+".x")
 		y := lfc.b.CreateExtractValue(arg1(), 0, v.String()+".y")
 		x, y = lfc.normalizePointerComparisonOperands(v, x, y)
 		pred := llvm.IntEQ
-		if v.Op == OpNeqInter {
+		if v.Op == ssaop.OpNeqInter {
 			pred = llvm.IntNE
 		}
 		lVal = lfc.b.CreateICmp(pred, x, y, v.String()+".i1")
-	case OpLess64, OpLess32, OpLess16, OpLess8:
+	case ssaop.OpLess64, ssaop.OpLess32, ssaop.OpLess16, ssaop.OpLess8:
 		lVal = lfc.b.CreateICmp(llvm.IntSLT, arg0(), arg1(), v.String()+".i1")
-	case OpLess64U, OpLess32U, OpLess16U, OpLess8U:
+	case ssaop.OpLess64U, ssaop.OpLess32U, ssaop.OpLess16U, ssaop.OpLess8U:
 		lVal = lfc.b.CreateICmp(llvm.IntULT, arg0(), arg1(), v.String()+".i1")
-	case OpLeq64, OpLeq32, OpLeq16, OpLeq8:
+	case ssaop.OpLeq64, ssaop.OpLeq32, ssaop.OpLeq16, ssaop.OpLeq8:
 		lVal = lfc.b.CreateICmp(llvm.IntSLE, arg0(), arg1(), v.String()+".i1")
-	case OpLeq64U, OpLeq32U, OpLeq16U, OpLeq8U:
+	case ssaop.OpLeq64U, ssaop.OpLeq32U, ssaop.OpLeq16U, ssaop.OpLeq8U:
 		lVal = lfc.b.CreateICmp(llvm.IntULE, arg0(), arg1(), v.String()+".i1")
-	case OpEq32F, OpEq64F:
+	case ssaop.OpEq32F, ssaop.OpEq64F:
 		lVal = lfc.b.CreateFCmp(llvm.FloatOEQ, arg0(), arg1(), v.String()+".i1")
-	case OpNeq32F, OpNeq64F:
+	case ssaop.OpNeq32F, ssaop.OpNeq64F:
 		lVal = lfc.b.CreateFCmp(llvm.FloatUNE, arg0(), arg1(), v.String()+".i1")
-	case OpLess32F, OpLess64F:
+	case ssaop.OpLess32F, ssaop.OpLess64F:
 		lVal = lfc.b.CreateFCmp(llvm.FloatOLT, arg0(), arg1(), v.String()+".i1")
-	case OpLeq32F, OpLeq64F:
+	case ssaop.OpLeq32F, ssaop.OpLeq64F:
 		lVal = lfc.b.CreateFCmp(llvm.FloatOLE, arg0(), arg1(), v.String()+".i1")
-	case OpIsInBounds:
+	case ssaop.OpIsInBounds:
 		lVal = lfc.b.CreateICmp(llvm.IntULT, arg0(), arg1(), v.String()+".i1")
-	case OpIsSliceInBounds:
+	case ssaop.OpIsSliceInBounds:
 		lVal = lfc.b.CreateICmp(llvm.IntULE, arg0(), arg1(), v.String()+".i1")
-	case OpSpectreIndex, OpSpectreSliceIndex:
-		if lfc.F.Config.arch != "amd64" {
-			v.Fatalf("Spectre index masking is unsupported on %s", lfc.F.Config.arch)
+	case ssaop.OpSpectreIndex, ssaop.OpSpectreSliceIndex:
+		if lfc.F.Config.Arch != "amd64" {
+			v.Fatalf("Spectre index masking is unsupported on %s", lfc.F.Config.Arch)
 		}
 		// Keep the comparison and conditional move opaque to LLVM. An IR
 		// select could be removed using the dominating bounds check, or
@@ -4035,47 +4059,47 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		x, bound := arg0(), arg1()
 		sig := llvm.FunctionType(x.Type(), []llvm.Type{x.Type(), bound.Type(), x.Type()}, false)
 		cmov := "cmovaeq"
-		if v.Op == OpSpectreSliceIndex {
+		if v.Op == ssaop.OpSpectreSliceIndex {
 			cmov = "cmovaq"
 		}
 		mask := llvm.InlineAsm(sig, "cmpq $2, $0; "+cmov+" $3, $0", "=r,0,r,r,~{flags}", false, false, llvm.InlineAsmDialectATT, false)
 		lVal = lfc.b.CreateCall(sig, mask, []llvm.Value{x, bound, llvm.ConstNull(x.Type())}, v.String())
 		markLLVMGCLeafCall(lVal)
-	case OpIsNonNil:
+	case ssaop.OpIsNonNil:
 		lVal = lfc.b.CreateICmp(llvm.IntNE, arg0(), llvm.ConstNull(arg0().Type()), v.String()+".i1")
-	case OpLsh64x64, OpLsh64x32, OpLsh64x16, OpLsh64x8,
-		OpLsh32x64, OpLsh32x32, OpLsh32x16, OpLsh32x8,
-		OpLsh16x64, OpLsh16x32, OpLsh16x16, OpLsh16x8,
-		OpLsh8x64, OpLsh8x32, OpLsh8x16, OpLsh8x8:
+	case ssaop.OpLsh64x64, ssaop.OpLsh64x32, ssaop.OpLsh64x16, ssaop.OpLsh64x8,
+		ssaop.OpLsh32x64, ssaop.OpLsh32x32, ssaop.OpLsh32x16, ssaop.OpLsh32x8,
+		ssaop.OpLsh16x64, ssaop.OpLsh16x32, ssaop.OpLsh16x16, ssaop.OpLsh16x8,
+		ssaop.OpLsh8x64, ssaop.OpLsh8x32, ssaop.OpLsh8x16, ssaop.OpLsh8x8:
 		lVal = lfc.shift(v, llvmShiftLeft)
-	case OpRsh64x64, OpRsh64x32, OpRsh64x16, OpRsh64x8,
-		OpRsh32x64, OpRsh32x32, OpRsh32x16, OpRsh32x8,
-		OpRsh16x64, OpRsh16x32, OpRsh16x16, OpRsh16x8,
-		OpRsh8x64, OpRsh8x32, OpRsh8x16, OpRsh8x8:
+	case ssaop.OpRsh64x64, ssaop.OpRsh64x32, ssaop.OpRsh64x16, ssaop.OpRsh64x8,
+		ssaop.OpRsh32x64, ssaop.OpRsh32x32, ssaop.OpRsh32x16, ssaop.OpRsh32x8,
+		ssaop.OpRsh16x64, ssaop.OpRsh16x32, ssaop.OpRsh16x16, ssaop.OpRsh16x8,
+		ssaop.OpRsh8x64, ssaop.OpRsh8x32, ssaop.OpRsh8x16, ssaop.OpRsh8x8:
 		lVal = lfc.shift(v, llvmShiftRightSigned)
-	case OpRsh64Ux64, OpRsh64Ux32, OpRsh64Ux16, OpRsh64Ux8,
-		OpRsh32Ux64, OpRsh32Ux32, OpRsh32Ux16, OpRsh32Ux8,
-		OpRsh16Ux64, OpRsh16Ux32, OpRsh16Ux16, OpRsh16Ux8,
-		OpRsh8Ux64, OpRsh8Ux32, OpRsh8Ux16, OpRsh8Ux8:
+	case ssaop.OpRsh64Ux64, ssaop.OpRsh64Ux32, ssaop.OpRsh64Ux16, ssaop.OpRsh64Ux8,
+		ssaop.OpRsh32Ux64, ssaop.OpRsh32Ux32, ssaop.OpRsh32Ux16, ssaop.OpRsh32Ux8,
+		ssaop.OpRsh16Ux64, ssaop.OpRsh16Ux32, ssaop.OpRsh16Ux16, ssaop.OpRsh16Ux8,
+		ssaop.OpRsh8Ux64, ssaop.OpRsh8Ux32, ssaop.OpRsh8Ux16, ssaop.OpRsh8Ux8:
 		lVal = lfc.shift(v, llvmShiftRightUnsigned)
-	case OpRotateLeft64, OpRotateLeft32, OpRotateLeft16, OpRotateLeft8:
+	case ssaop.OpRotateLeft64, ssaop.OpRotateLeft32, ssaop.OpRotateLeft16, ssaop.OpRotateLeft8:
 		lVal = lfc.rotateLeft(v)
-	case OpBswap64, OpBswap32, OpBswap16:
+	case ssaop.OpBswap64, ssaop.OpBswap32, ssaop.OpBswap16:
 		lVal = lfc.byteSwap(v)
-	case OpBitRev64, OpBitRev32, OpBitRev16, OpBitRev8:
+	case ssaop.OpBitRev64, ssaop.OpBitRev32, ssaop.OpBitRev16, ssaop.OpBitRev8:
 		resultType := getLLVMType(v.Type)
 		if resultType.TypeKind() != llvm.IntegerTypeKind {
 			v.Fatalf("%s has a non-integer LLVM result", v.Op)
 		}
 		lVal = lfc.llvmUnaryIntrinsic(v, "llvm.bitreverse.i"+fmt.Sprint(resultType.IntTypeWidth()))
-	case OpBitLen64, OpBitLen32, OpBitLen16, OpBitLen8:
+	case ssaop.OpBitLen64, ssaop.OpBitLen32, ssaop.OpBitLen16, ssaop.OpBitLen8:
 		lVal = lfc.bitLen(v)
-	case OpCtz64, OpCtz32, OpCtz16, OpCtz8,
-		OpCtz64NonZero, OpCtz32NonZero, OpCtz16NonZero, OpCtz8NonZero:
+	case ssaop.OpCtz64, ssaop.OpCtz32, ssaop.OpCtz16, ssaop.OpCtz8,
+		ssaop.OpCtz64NonZero, ssaop.OpCtz32NonZero, ssaop.OpCtz16NonZero, ssaop.OpCtz8NonZero:
 		lVal = lfc.trailingZeros(v)
-	case OpPopCount64, OpPopCount32, OpPopCount16, OpPopCount8:
+	case ssaop.OpPopCount64, ssaop.OpPopCount32, ssaop.OpPopCount16, ssaop.OpPopCount8:
 		lVal = lfc.populationCount(v)
-	case OpCondSelect:
+	case ssaop.OpCondSelect:
 		x, y := arg0(), arg1()
 		if v.Type.IsSIMD() && x.Type().TypeKind() == llvm.VectorTypeKind {
 			y = lfc.simdValueAs(v, v.Args[1], x.Type(), ".y")
@@ -4088,26 +4112,28 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		}
 		cond := lfc.GenLV(v.Args[2])
 		lVal = lfc.b.CreateSelect(cond, x, y, v.String())
-	case OpSignExt8to16, OpSignExt8to32, OpSignExt8to64,
-		OpSignExt16to32, OpSignExt16to64, OpSignExt32to64:
+	case ssaop.OpSignExt8to16, ssaop.OpSignExt8to32, ssaop.OpSignExt8to64,
+		ssaop.OpSignExt16to32, ssaop.OpSignExt16to64, ssaop.OpSignExt32to64:
 		lVal = lfc.b.CreateSExt(arg0(), getLLVMType(v.Type), v.String())
-	case OpZeroExt8to16, OpZeroExt8to32, OpZeroExt8to64,
-		OpZeroExt16to32, OpZeroExt16to64, OpZeroExt32to64:
+	case ssaop.OpZeroExt8to16, ssaop.OpZeroExt8to32, ssaop.OpZeroExt8to64,
+		ssaop.OpZeroExt16to32, ssaop.OpZeroExt16to64, ssaop.OpZeroExt32to64:
 		lVal = lfc.b.CreateZExt(arg0(), getLLVMType(v.Type), v.String())
-	case OpTrunc64to32, OpTrunc64to16, OpTrunc64to8,
-		OpTrunc32to16, OpTrunc32to8, OpTrunc16to8:
+	case ssaop.OpTrunc64to32, ssaop.OpTrunc64to16, ssaop.OpTrunc64to8,
+		ssaop.OpTrunc32to16, ssaop.OpTrunc32to8, ssaop.OpTrunc16to8:
 		lVal = lfc.b.CreateTrunc(arg0(), getLLVMType(v.Type), v.String())
-	case OpCvt32to32F, OpCvt32to64F, OpCvt64to32F, OpCvt64to64F:
+	case ssaop.OpCvt32to32F, ssaop.OpCvt32to64F, ssaop.OpCvt64to32F, ssaop.OpCvt64to64F:
 		lVal = lfc.b.CreateSIToFP(arg0(), getLLVMType(v.Type), v.String())
-	case OpCvt32Uto32F, OpCvt32Uto64F, OpCvt64Uto32F, OpCvt64Uto64F:
+	case ssaop.OpCvt32Uto32F, ssaop.OpCvt32Uto64F, ssaop.OpCvt64Uto32F, ssaop.OpCvt64Uto64F:
 		lVal = lfc.b.CreateUIToFP(arg0(), getLLVMType(v.Type), v.String())
-	case OpCvt32Fto32, OpCvt32Fto64, OpCvt64Fto32, OpCvt64Fto64:
+	case ssaop.OpCvt32Fto32, ssaop.OpCvt32Fto64, ssaop.OpCvt64Fto32, ssaop.OpCvt64Fto64:
 		lVal = lfc.llvmSaturatingFloatToInt(v, true)
-	case OpCvt32Fto32U, OpCvt32Fto64U, OpCvt64Fto32U, OpCvt64Fto64U:
+	case ssaop.OpCvt32Fto32U, ssaop.OpCvt32Fto64U, ssaop.OpCvt64Fto32U, ssaop.OpCvt64Fto64U:
 		lVal = lfc.llvmSaturatingFloatToInt(v, false)
-	case OpCvt32Fto64F, OpCvt64Fto32F:
+	case ssaop.OpI32AsF32, ssaop.OpI64AsF64, ssaop.OpF32AsI32, ssaop.OpF64AsI64:
+		lVal = lfc.b.CreateBitCast(arg0(), getLLVMType(v.Type), v.String())
+	case ssaop.OpCvt32Fto64F, ssaop.OpCvt64Fto32F:
 		lVal = lfc.b.CreateFPCast(arg0(), getLLVMType(v.Type), v.String())
-	case OpRound32F, OpRound64F:
+	case ssaop.OpRound32F, ssaop.OpRound64F:
 		// LLVM float and double operations on the configured arm64 and amd64
 		// targets already produce IEEE binary32 and binary64 values. The
 		// frontend does not attach fast-math or contract flags, so preserving
@@ -4115,13 +4141,13 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		// contraction.
 		lVal = arg0()
 		want := GlobalCtxt.FloatType()
-		if v.Op == OpRound64F {
+		if v.Op == ssaop.OpRound64F {
 			want = GlobalCtxt.DoubleType()
 		}
 		if lVal.Type() != want || getLLVMType(v.Type) != want {
 			v.Fatalf("%s has an unexpected LLVM operand or result type", v.Op)
 		}
-	case OpCopy:
+	case ssaop.OpCopy:
 		lVal = arg0()
 		if v.Type.IsMemory() || v.Type.IsVoid() || v.Type.IsBoolean() {
 			break
@@ -4136,12 +4162,12 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		if got, want := lVal.Type(), getLLVMType(v.Type); got != want {
 			v.Fatalf("%s changes LLVM representation", v.Op)
 		}
-	case OpCvtBoolToUint8:
+	case ssaop.OpCvtBoolToUint8:
 		lVal = lfc.b.CreateZExt(arg0(), getLLVMType(v.Type), v.String())
 		if got, want := lVal.Type(), getLLVMType(v.Type); got != want {
 			v.Fatalf("%s changes LLVM representation", v.Op)
 		}
-	case OpConvert:
+	case ssaop.OpConvert:
 		if len(v.Args) != 2 || !v.Args[1].Type.IsMemory() {
 			v.Fatalf("Convert has invalid memory dependency")
 		}
@@ -4162,8 +4188,8 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		default:
 			v.Fatalf("%s changes machine representation", v.Op)
 		}
-	case OpOffPtr:
-		off := llvmConstInt(types.Types[types.TINT], auxIntToInt64(v.AuxInt))
+	case ssaop.OpOffPtr:
+		off := llvmConstInt(types.Types[types.TINT], AuxIntToInt64(v.AuxInt))
 		base := arg0()
 		if base.Type().TypeKind() == llvm.IntegerTypeKind {
 			// Interface itab/type words and pointers to not-in-heap objects are
@@ -4186,7 +4212,7 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		} else {
 			lVal = lfc.b.CreateGEP(GlobalCtxt.Int8Type(), base, []llvm.Value{off}, v.String())
 		}
-	case OpAddPtr:
+	case ssaop.OpAddPtr:
 		base := arg0()
 		if base.Type().TypeKind() == llvm.IntegerTypeKind {
 			if base.Type() != arg1().Type() {
@@ -4199,7 +4225,7 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		} else {
 			lVal = lfc.addPointerOffset(v, base)
 		}
-	case OpSubPtr:
+	case ssaop.OpSubPtr:
 		base := arg0()
 		neg := lfc.b.CreateNeg(arg1(), v.String()+".neg")
 		if base.Type().TypeKind() == llvm.IntegerTypeKind {
@@ -4213,7 +4239,7 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		} else {
 			lVal = lfc.b.CreateGEP(GlobalCtxt.Int8Type(), base, []llvm.Value{neg}, v.String())
 		}
-	case OpPtrIndex:
+	case ssaop.OpPtrIndex:
 		base := arg0()
 		if base.Type().TypeKind() == llvm.IntegerTypeKind {
 			index := arg1()
@@ -4229,48 +4255,48 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		} else {
 			lVal = lfc.b.CreateGEP(getLLVMType(v.Type.Elem()), base, []llvm.Value{arg1()}, v.String())
 		}
-	case OpStaticCall, OpStaticLECall, OpTailLECall:
+	case ssaop.OpStaticCall, ssaop.OpStaticLECall, ssaop.OpTailLECall:
 		lVal = lfc.staticCall(v)
-	case OpWB:
+	case ssaop.OpWB:
 		lVal = lfc.llvmWriteBarrier(v)
-	case OpClosureCall, OpClosureLECall:
+	case ssaop.OpClosureCall, ssaop.OpClosureLECall:
 		// arg0 is the code pointer loaded from the funcval, arg1 is the
 		// funcval itself. The latter is a hidden REGCTXT input, not an
 		// ordinary Go ABI argument.
 		lVal = lfc.indirectCall(v, 2, true)
-	case OpInterCall, OpInterLECall, OpTailLECallInter:
+	case ssaop.OpInterCall, ssaop.OpInterLECall, ssaop.OpTailLECallInter:
 		// arg0 is the code pointer loaded from the itab. Interface method
 		// ABIs receive the interface data word as their first real argument.
 		lVal = lfc.indirectCall(v, 1, false)
-	case OpPanicBounds:
+	case ssaop.OpPanicBounds:
 		lVal = lfc.panicBounds(v)
-	case OpSelect0, OpSelect1:
+	case ssaop.OpSelect0, ssaop.OpSelect1:
 		sel := 0
-		if v.Op == OpSelect1 {
+		if v.Op == ssaop.OpSelect1 {
 			sel = 1
 		}
 		src := v.Args[0]
 		switch src.Op {
-		case OpAtomicLoadPtr, OpAtomicLoad8, OpAtomicLoad32, OpAtomicLoad64,
-			OpAtomicLoadAcq32, OpAtomicLoadAcq64,
-			OpAtomicAdd32, OpAtomicAdd32Variant, OpAtomicAdd64, OpAtomicAdd64Variant,
-			OpAtomicExchange8, OpAtomicExchange8Variant,
-			OpAtomicExchange32, OpAtomicExchange32Variant,
-			OpAtomicExchange64, OpAtomicExchange64Variant,
-			OpAtomicAnd64value, OpAtomicAnd64valueVariant,
-			OpAtomicAnd32value, OpAtomicAnd32valueVariant,
-			OpAtomicAnd8value, OpAtomicAnd8valueVariant,
-			OpAtomicOr64value, OpAtomicOr64valueVariant,
-			OpAtomicOr32value, OpAtomicOr32valueVariant,
-			OpAtomicOr8value, OpAtomicOr8valueVariant,
-			OpAtomicCompareAndSwap32, OpAtomicCompareAndSwap32Variant,
-			OpAtomicCompareAndSwap64, OpAtomicCompareAndSwap64Variant,
-			OpAtomicCompareAndSwapRel32:
+		case ssaop.OpAtomicLoadPtr, ssaop.OpAtomicLoad8, ssaop.OpAtomicLoad32, ssaop.OpAtomicLoad64,
+			ssaop.OpAtomicLoadAcq32, ssaop.OpAtomicLoadAcq64,
+			ssaop.OpAtomicAdd32, ssaop.OpAtomicAdd32Variant, ssaop.OpAtomicAdd64, ssaop.OpAtomicAdd64Variant,
+			ssaop.OpAtomicExchange8, ssaop.OpAtomicExchange8Variant,
+			ssaop.OpAtomicExchange32, ssaop.OpAtomicExchange32Variant,
+			ssaop.OpAtomicExchange64, ssaop.OpAtomicExchange64Variant,
+			ssaop.OpAtomicAnd64value, ssaop.OpAtomicAnd64valueVariant,
+			ssaop.OpAtomicAnd32value, ssaop.OpAtomicAnd32valueVariant,
+			ssaop.OpAtomicAnd8value, ssaop.OpAtomicAnd8valueVariant,
+			ssaop.OpAtomicOr64value, ssaop.OpAtomicOr64valueVariant,
+			ssaop.OpAtomicOr32value, ssaop.OpAtomicOr32valueVariant,
+			ssaop.OpAtomicOr8value, ssaop.OpAtomicOr8valueVariant,
+			ssaop.OpAtomicCompareAndSwap32, ssaop.OpAtomicCompareAndSwap32Variant,
+			ssaop.OpAtomicCompareAndSwap64, ssaop.OpAtomicCompareAndSwap64Variant,
+			ssaop.OpAtomicCompareAndSwapRel32:
 			load := lfc.GenLV(src)
 			if sel == 0 {
 				lVal = load
 			}
-		case OpWB:
+		case ssaop.OpWB:
 			call := lfc.GenLV(src)
 			if sel == 0 {
 				lVal = call
@@ -4278,12 +4304,12 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		default:
 			lVal = lfc.selectPureTuple(v, src, sel)
 		}
-	case OpSelectN:
-		sel := int(auxIntToInt64(v.AuxInt))
+	case ssaop.OpSelectN:
+		sel := int(AuxIntToInt64(v.AuxInt))
 		src := v.Args[0]
 		switch src.Op {
-		case OpStaticCall, OpStaticLECall, OpClosureCall, OpClosureLECall, OpInterCall, OpInterLECall, OpTailLECall, OpTailLECallInter:
-			aux := auxToCall(src.Aux)
+		case ssaop.OpStaticCall, ssaop.OpStaticLECall, ssaop.OpClosureCall, ssaop.OpClosureLECall, ssaop.OpInterCall, ssaop.OpInterLECall, ssaop.OpTailLECall, ssaop.OpTailLECallInter:
+			aux := AuxToCall(src.Aux)
 			call := lfc.GenLV(src)
 			switch {
 			case sel >= int(aux.NResults()):
@@ -4308,21 +4334,21 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 			if sel < int(aux.NResults()) {
 				lVal = lfc.llvmValueFromABI(v, lVal, aux.TypeOfResult(int64(sel)), v.Type, v.String()+".reshape")
 			}
-		case OpAtomicLoadPtr, OpAtomicLoad8, OpAtomicLoad32, OpAtomicLoad64,
-			OpAtomicLoadAcq32, OpAtomicLoadAcq64,
-			OpAtomicAdd32, OpAtomicAdd32Variant, OpAtomicAdd64, OpAtomicAdd64Variant,
-			OpAtomicExchange8, OpAtomicExchange8Variant,
-			OpAtomicExchange32, OpAtomicExchange32Variant,
-			OpAtomicExchange64, OpAtomicExchange64Variant,
-			OpAtomicAnd64value, OpAtomicAnd64valueVariant,
-			OpAtomicAnd32value, OpAtomicAnd32valueVariant,
-			OpAtomicAnd8value, OpAtomicAnd8valueVariant,
-			OpAtomicOr64value, OpAtomicOr64valueVariant,
-			OpAtomicOr32value, OpAtomicOr32valueVariant,
-			OpAtomicOr8value, OpAtomicOr8valueVariant,
-			OpAtomicCompareAndSwap32, OpAtomicCompareAndSwap32Variant,
-			OpAtomicCompareAndSwap64, OpAtomicCompareAndSwap64Variant,
-			OpAtomicCompareAndSwapRel32:
+		case ssaop.OpAtomicLoadPtr, ssaop.OpAtomicLoad8, ssaop.OpAtomicLoad32, ssaop.OpAtomicLoad64,
+			ssaop.OpAtomicLoadAcq32, ssaop.OpAtomicLoadAcq64,
+			ssaop.OpAtomicAdd32, ssaop.OpAtomicAdd32Variant, ssaop.OpAtomicAdd64, ssaop.OpAtomicAdd64Variant,
+			ssaop.OpAtomicExchange8, ssaop.OpAtomicExchange8Variant,
+			ssaop.OpAtomicExchange32, ssaop.OpAtomicExchange32Variant,
+			ssaop.OpAtomicExchange64, ssaop.OpAtomicExchange64Variant,
+			ssaop.OpAtomicAnd64value, ssaop.OpAtomicAnd64valueVariant,
+			ssaop.OpAtomicAnd32value, ssaop.OpAtomicAnd32valueVariant,
+			ssaop.OpAtomicAnd8value, ssaop.OpAtomicAnd8valueVariant,
+			ssaop.OpAtomicOr64value, ssaop.OpAtomicOr64valueVariant,
+			ssaop.OpAtomicOr32value, ssaop.OpAtomicOr32valueVariant,
+			ssaop.OpAtomicOr8value, ssaop.OpAtomicOr8valueVariant,
+			ssaop.OpAtomicCompareAndSwap32, ssaop.OpAtomicCompareAndSwap32Variant,
+			ssaop.OpAtomicCompareAndSwap64, ssaop.OpAtomicCompareAndSwap64Variant,
+			ssaop.OpAtomicCompareAndSwapRel32:
 			load := lfc.GenLV(src)
 			if sel == 0 {
 				lVal = load
@@ -4330,13 +4356,13 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		default:
 			lVal = lfc.b.CreateExtractValue(lfc.GenLV(src), sel, v.String())
 		}
-	case OpSelectNAddr:
+	case ssaop.OpSelectNAddr:
 		var ok bool
 		lVal, ok = lfc.ResultSlots[v.ID]
 		if !ok {
 			v.Fatalf("addressed call result has no LLVM memory home")
 		}
-	case OpMakeResult:
+	case ssaop.OpMakeResult:
 		direct := make([]llvm.Value, lfc.ReturnCount)
 		for i, result := range lfc.Results {
 			if result.InMemory {
@@ -4360,11 +4386,11 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 			}
 			lVal.SetName(v.String())
 		}
-	case OpPhi:
+	case ssaop.OpPhi:
 		if !v.Type.IsMemory() {
 			lVal = lfc.b.CreatePHI(getLLVMValueType(v.Type), v.String())
 		}
-	case OpLoad, OpDereference:
+	case ssaop.OpLoad, ssaop.OpDereference:
 		// LLVM lowering runs before expandCalls, where the native backend
 		// normally rewrites Dereference to Load while decomposing call
 		// arguments and results. Address-taken, non-SSA-able named results can
@@ -4377,7 +4403,7 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		}
 		addr := lfc.llvmLoadPointer(v)
 		lVal = lfc.b.CreateLoad(typ, addr, v.String())
-		if v.Op == OpLoad {
+		if v.Op == ssaop.OpLoad {
 			lfc.markCPUFeatureGuard(v, lVal)
 		}
 		// Go's alignment also applies to aggregates containing SIMD fields;
@@ -4391,40 +4417,40 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		if lfc.isDeferResultAddress(v.Args[0]) || lfc.isOpenDeferAddress(v.Args[0]) {
 			lVal.SetVolatile(true)
 		}
-		if v.Op == OpDereference {
+		if v.Op == ssaop.OpDereference {
 			align := v.Type.Alignment()
 			if align <= 0 || align&(align-1) != 0 {
 				v.Fatalf("%s has invalid alignment %d for %v", v.Op, align, v.Type)
 			}
 			lVal.SetAlignment(int(align))
 		}
-	case OpAtomicLoadPtr:
+	case ssaop.OpAtomicLoadPtr:
 		address := lfc.llvmAddressPointer(v, arg0(), v.Args[0].Type, v.String()+".address")
 		lVal = lfc.b.CreateLoad(GlobalCtxt.PointerType(0), address, v.String())
 		lVal.SetOrdering(llvm.AtomicOrderingSequentiallyConsistent)
-	case OpAtomicLoad8, OpAtomicLoad32, OpAtomicLoad64, OpAtomicLoadAcq32, OpAtomicLoadAcq64:
+	case ssaop.OpAtomicLoad8, ssaop.OpAtomicLoad32, ssaop.OpAtomicLoad64, ssaop.OpAtomicLoadAcq32, ssaop.OpAtomicLoadAcq64:
 		address := lfc.llvmAddressPointer(v, arg0(), v.Args[0].Type, v.String()+".address")
 		lVal = lfc.b.CreateLoad(getLLVMType(v.Type.FieldType(0)), address, v.String())
 		ordering := llvm.AtomicOrderingSequentiallyConsistent
-		if v.Op == OpAtomicLoadAcq32 || v.Op == OpAtomicLoadAcq64 {
+		if v.Op == ssaop.OpAtomicLoadAcq32 || v.Op == ssaop.OpAtomicLoadAcq64 {
 			ordering = llvm.AtomicOrderingAcquire
 		}
 		lVal.SetOrdering(ordering)
 		lVal.SetAlignment(int(v.Type.FieldType(0).Alignment()))
-	case OpAtomicStore8, OpAtomicStore8Variant,
-		OpAtomicStore32, OpAtomicStore32Variant,
-		OpAtomicStore64, OpAtomicStore64Variant,
-		OpAtomicStorePtrNoWB,
-		OpAtomicStoreRel32, OpAtomicStoreRel64:
+	case ssaop.OpAtomicStore8, ssaop.OpAtomicStore8Variant,
+		ssaop.OpAtomicStore32, ssaop.OpAtomicStore32Variant,
+		ssaop.OpAtomicStore64, ssaop.OpAtomicStore64Variant,
+		ssaop.OpAtomicStorePtrNoWB,
+		ssaop.OpAtomicStoreRel32, ssaop.OpAtomicStoreRel64:
 		address := lfc.llvmAddressPointer(v, arg0(), v.Args[0].Type, v.String()+".address")
 		lVal = lfc.b.CreateStore(arg1(), address)
 		ordering := llvm.AtomicOrderingSequentiallyConsistent
-		if v.Op == OpAtomicStoreRel32 || v.Op == OpAtomicStoreRel64 {
+		if v.Op == ssaop.OpAtomicStoreRel32 || v.Op == ssaop.OpAtomicStoreRel64 {
 			ordering = llvm.AtomicOrderingRelease
 		}
 		lVal.SetOrdering(ordering)
 		lVal.SetAlignment(int(v.Args[1].Type.Alignment()))
-	case OpAtomicAdd32, OpAtomicAdd32Variant, OpAtomicAdd64, OpAtomicAdd64Variant:
+	case ssaop.OpAtomicAdd32, ssaop.OpAtomicAdd32Variant, ssaop.OpAtomicAdd64, ssaop.OpAtomicAdd64Variant:
 		address := lfc.llvmAddressPointer(v, arg0(), v.Args[0].Type, v.String()+".address")
 		old := lfc.b.CreateAtomicRMW(
 			llvm.AtomicRMWBinOpAdd, address, arg1(),
@@ -4432,9 +4458,9 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 			false,
 		)
 		lVal = lfc.b.CreateAdd(old, arg1(), v.String())
-	case OpAtomicExchange8, OpAtomicExchange8Variant,
-		OpAtomicExchange32, OpAtomicExchange32Variant,
-		OpAtomicExchange64, OpAtomicExchange64Variant:
+	case ssaop.OpAtomicExchange8, ssaop.OpAtomicExchange8Variant,
+		ssaop.OpAtomicExchange32, ssaop.OpAtomicExchange32Variant,
+		ssaop.OpAtomicExchange64, ssaop.OpAtomicExchange64Variant:
 		address := lfc.llvmAddressPointer(v, arg0(), v.Args[0].Type, v.String()+".address")
 		lVal = lfc.b.CreateAtomicRMW(
 			llvm.AtomicRMWBinOpXchg, address, arg1(),
@@ -4442,10 +4468,10 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 			false,
 		)
 		lVal.SetName(v.String())
-	case OpAtomicAnd8, OpAtomicAnd32,
-		OpAtomicAnd64value, OpAtomicAnd64valueVariant,
-		OpAtomicAnd32value, OpAtomicAnd32valueVariant,
-		OpAtomicAnd8value, OpAtomicAnd8valueVariant:
+	case ssaop.OpAtomicAnd8, ssaop.OpAtomicAnd32,
+		ssaop.OpAtomicAnd64value, ssaop.OpAtomicAnd64valueVariant,
+		ssaop.OpAtomicAnd32value, ssaop.OpAtomicAnd32valueVariant,
+		ssaop.OpAtomicAnd8value, ssaop.OpAtomicAnd8valueVariant:
 		address := lfc.llvmAddressPointer(v, arg0(), v.Args[0].Type, v.String()+".address")
 		lVal = lfc.b.CreateAtomicRMW(
 			llvm.AtomicRMWBinOpAnd, address, arg1(),
@@ -4453,10 +4479,10 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 			false,
 		)
 		lVal.SetName(v.String())
-	case OpAtomicOr8, OpAtomicOr32,
-		OpAtomicOr64value, OpAtomicOr64valueVariant,
-		OpAtomicOr32value, OpAtomicOr32valueVariant,
-		OpAtomicOr8value, OpAtomicOr8valueVariant:
+	case ssaop.OpAtomicOr8, ssaop.OpAtomicOr32,
+		ssaop.OpAtomicOr64value, ssaop.OpAtomicOr64valueVariant,
+		ssaop.OpAtomicOr32value, ssaop.OpAtomicOr32valueVariant,
+		ssaop.OpAtomicOr8value, ssaop.OpAtomicOr8valueVariant:
 		address := lfc.llvmAddressPointer(v, arg0(), v.Args[0].Type, v.String()+".address")
 		lVal = lfc.b.CreateAtomicRMW(
 			llvm.AtomicRMWBinOpOr, address, arg1(),
@@ -4464,12 +4490,12 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 			false,
 		)
 		lVal.SetName(v.String())
-	case OpAtomicCompareAndSwap32, OpAtomicCompareAndSwap32Variant,
-		OpAtomicCompareAndSwap64, OpAtomicCompareAndSwap64Variant,
-		OpAtomicCompareAndSwapRel32:
+	case ssaop.OpAtomicCompareAndSwap32, ssaop.OpAtomicCompareAndSwap32Variant,
+		ssaop.OpAtomicCompareAndSwap64, ssaop.OpAtomicCompareAndSwap64Variant,
+		ssaop.OpAtomicCompareAndSwapRel32:
 		successOrdering := llvm.AtomicOrderingSequentiallyConsistent
 		failureOrdering := llvm.AtomicOrderingSequentiallyConsistent
-		if v.Op == OpAtomicCompareAndSwapRel32 {
+		if v.Op == ssaop.OpAtomicCompareAndSwapRel32 {
 			successOrdering = llvm.AtomicOrderingRelease
 			failureOrdering = llvm.AtomicOrderingMonotonic
 		}
@@ -4502,15 +4528,15 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		)
 		success := lfc.b.CreateExtractValue(pair, 1, v.String()+".success")
 		lVal = success
-	case OpPubBarrier:
+	case ssaop.OpPubBarrier:
 		lVal = lfc.publicationBarrier(v)
-	case OpPrefetchCache:
+	case ssaop.OpPrefetchCache:
 		lVal = lfc.prefetch(v, 3)
-	case OpPrefetchCacheStreamed:
+	case ssaop.OpPrefetchCacheStreamed:
 		lVal = lfc.prefetch(v, 0)
-	case OpNilCheck:
+	case ssaop.OpNilCheck:
 		lVal = lfc.emitNilCheckIntrinsic(v)
-	case OpStore:
+	case ssaop.OpStore:
 		address := lfc.llvmAddressPointer(v, arg0(), v.Args[0].Type, v.String()+".address")
 		value := arg1()
 		if v.Args[1].Type.IsBoolean() {
@@ -4521,7 +4547,7 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		if lfc.isDeferResultAddress(v.Args[0]) || lfc.isOpenDeferAddress(v.Args[0]) {
 			lVal.SetVolatile(true)
 		}
-	case OpStoreWB:
+	case ssaop.OpStoreWB:
 		address := lfc.llvmAddressPointer(v, arg0(), v.Args[0].Type, v.String()+".address")
 		value := arg1()
 		// Not-in-heap pointers use integer carriers, including when Go SSA
@@ -4533,43 +4559,43 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		// and capture analysis; only the record itself is non-capturing.
 		sig := llvm.FunctionType(GlobalCtxt.VoidType(), []llvm.Type{recorded.Type(), address.Type(), GlobalCtxt.Int32Type()}, false)
 		fn := getOrInsertLLVMIntrinsic("goallc.gc.write.record", sig)
-		flags := llvm.ConstInt(GlobalCtxt.Int32Type(), uint64(v.Block.Func.llvmWriteBarrierFlags[v.ID]), false)
+		flags := llvm.ConstInt(GlobalCtxt.Int32Type(), uint64(v.Block.Func.LLVMWriteBarrierFlags[v.ID]), false)
 		record := lfc.b.CreateCall(sig, fn, []llvm.Value{recorded, address, flags}, "")
 		markLLVMGCLeafCall(record)
 		lVal = lfc.b.CreateStore(value, address)
 		lVal.SetAlignment(int(v.Args[1].Type.Alignment()))
-	case OpZero:
+	case ssaop.OpZero:
 		lVal = lfc.llvmZero(v)
-	case OpMove:
+	case ssaop.OpMove:
 		lVal = lfc.llvmMove(v)
-	case OpMemEq:
+	case ssaop.OpMemEq:
 		lVal = lfc.llvmMemEq(v)
-	case OpSlicemask:
+	case ssaop.OpSlicemask:
 		lVal = lfc.llvmSlicemask(v)
-	case OpStructSelect:
-		field := int(auxIntToInt32(v.AuxInt))
+	case ssaop.OpStructSelect:
+		field := int(AuxIntToInt32(v.AuxInt))
 		lVal = lfc.b.CreateExtractValue(arg0(), field, v.String())
 		lVal = lfc.reshapeLLVMValue(v, lVal, v.Args[0].Type.FieldType(field), v.Type, v.String()+".reshape")
-	case OpStructMake:
+	case ssaop.OpStructMake:
 		lVal = lfc.aggregate(v, v.Args)
-	case OpArrayMake1:
+	case ssaop.OpArrayMake1:
 		lVal = lfc.aggregate(v, v.Args)
-	case OpArraySelect:
-		lVal = lfc.b.CreateExtractValue(arg0(), int(auxIntToInt64(v.AuxInt)), v.String())
+	case ssaop.OpArraySelect:
+		lVal = lfc.b.CreateExtractValue(arg0(), int(AuxIntToInt64(v.AuxInt)), v.String())
 		lVal = lfc.reshapeLLVMValue(v, lVal, v.Args[0].Type.Elem(), v.Type, v.String()+".reshape")
-	case OpStringMake, OpComplexMake, OpIMake:
+	case ssaop.OpStringMake, ssaop.OpComplexMake, ssaop.OpIMake:
 		lVal = lfc.aggregate(v, v.Args)
-	case OpSliceMake:
+	case ssaop.OpSliceMake:
 		lVal = lfc.aggregate(v, v.Args)
-	case OpStringPtr, OpSlicePtr, OpSlicePtrUnchecked, OpComplexReal, OpITab:
+	case ssaop.OpStringPtr, ssaop.OpSlicePtr, ssaop.OpSlicePtrUnchecked, ssaop.OpComplexReal, ssaop.OpITab:
 		lVal = lfc.b.CreateExtractValue(arg0(), 0, v.String())
-	case OpComplexImag:
+	case ssaop.OpComplexImag:
 		lVal = lfc.b.CreateExtractValue(arg0(), 1, v.String())
-	case OpIData:
+	case ssaop.OpIData:
 		lVal = lfc.llvmIData(v)
-	case OpStringLen, OpSliceLen:
+	case ssaop.OpStringLen, ssaop.OpSliceLen:
 		lVal = lfc.b.CreateExtractValue(arg0(), 1, v.String())
-	case OpSliceCap:
+	case ssaop.OpSliceCap:
 		lVal = lfc.b.CreateExtractValue(arg0(), 2, v.String())
 	default:
 		v.Fatalf("unsupported SSA operation in LLVM lowering: %s (%s)", v.Op, v.LongString())
@@ -4591,7 +4617,7 @@ func (lfc *LLVMFuncContext) CompileBlock(BB *Block, values []*Value) {
 		lfc.llvmLifetimeStart(lfc.Locals[key])
 	}
 	for _, v := range values {
-		if v.Op == OpSP {
+		if v.Op == ssaop.OpSP {
 			continue
 		}
 		if lfc.AddressOnlyLoads[v.ID] {
@@ -4611,7 +4637,7 @@ func (lfc *LLVMFuncContext) CompileBlock(BB *Block, values []*Value) {
 	lfc.setDebugLocation(BB.Pos)
 	defer lfc.b.ClearCurrentDebugLocation()
 	switch BB.Kind {
-	case BlockRet:
+	case block.BlockRet:
 		if lfc.ResultCount == 0 {
 			lfc.b.CreateRetVoid()
 			break
@@ -4622,9 +4648,9 @@ func (lfc *LLVMFuncContext) CompileBlock(BB *Block, values []*Value) {
 		} else {
 			lfc.b.CreateRet(result)
 		}
-	case BlockRetJmp:
+	case block.BlockRetJmp:
 		lfc.emitTailCallReturn(BB)
-	case BlockIf:
+	case block.BlockIf:
 		cond := lfc.GenLV(BB.Controls[0])
 		if BB.Likely != BranchUnknown {
 			// Go predictions describe Succs[0], the true edge. Let LLVM lower
@@ -4638,9 +4664,9 @@ func (lfc *LLVMFuncContext) CompileBlock(BB *Block, values []*Value) {
 			cond = lfc.b.CreateCall(expect.GlobalValueType(), expect, []llvm.Value{cond, expected}, BB.String()+".expected")
 		}
 		lfc.b.CreateCondBr(cond, lfc.BBs[BB.Succs[0].Block().ID], lfc.BBs[BB.Succs[1].Block().ID])
-	case BlockDefer:
+	case block.BlockDefer:
 		if len(BB.Succs) != 2 || BB.NumControls() != 1 || !BB.Controls[0].Type.IsMemory() {
-			BB.Func.fe.Fatalf(BB.Pos, "invalid LLVM defer block %s", BB)
+			BB.Func.Fe.Fatalf(BB.Pos, "invalid LLVM defer block %s", BB)
 		}
 		deferEdge := getLLVMIntrinsicDeclaration(goDeferEdgeIntrinsic)
 		lfc.b.CreateCallBr(
@@ -4649,13 +4675,13 @@ func (lfc *LLVMFuncContext) CompileBlock(BB *Block, values []*Value) {
 			[]llvm.BasicBlock{lfc.BBs[BB.Succs[1].Block().ID]},
 			"",
 		)
-	case BlockPlain:
+	case block.BlockPlain:
 		lfc.b.CreateBr(lfc.BBs[BB.Succs[0].Block().ID])
-	case BlockExit:
+	case block.BlockExit:
 		lfc.b.CreateUnreachable()
-	case BlockJumpTable:
+	case block.BlockJumpTable:
 		index := lfc.GenLV(BB.Controls[0])
-		// BlockJumpTable's control is already proven to be in range, and every
+		// block.BlockJumpTable's control is already proven to be in range, and every
 		// Go SSA edge is represented by one indexed successor. A real successor
 		// as LLVM's default would add an extra CFG edge and make PHIs on a
 		// repeated target have one too few incoming values.
@@ -4667,7 +4693,7 @@ func (lfc *LLVMFuncContext) CompileBlock(BB *Block, values []*Value) {
 		lfc.b.SetInsertPointAtEnd(defaultBlock)
 		lfc.b.CreateUnreachable()
 	default:
-		BB.Func.fe.Fatalf(BB.Pos, "unsupported SSA block kind in LLVM lowering: %s", BB.Kind)
+		BB.Func.Fe.Fatalf(BB.Pos, "unsupported SSA block kind in LLVM lowering: %s", BB.Kind)
 	}
 }
 
@@ -4686,7 +4712,7 @@ func (lfc *LLVMFuncContext) emitOpenDeferRecovery() {
 	lfc.b.SetInsertPointAtEnd(lfc.OpenDeferRecovery)
 	frontendFunc := lfc.F.Frontend().Func()
 	if frontendFunc == nil || !frontendFunc.Endlineno.IsKnown() {
-		lfc.F.fe.Fatalf(lfc.F.Entry.Pos, "open-coded defer recovery has no function-end source position")
+		lfc.F.Fe.Fatalf(lfc.F.Entry.Pos, "open-coded defer recovery has no function-end source position")
 	}
 	// Match the native shared deferreturn convention: its synthetic call is
 	// attributed to the function end, after every source-level defer. Besides
@@ -4699,7 +4725,7 @@ func (lfc *LLVMFuncContext) emitOpenDeferRecovery() {
 
 	outParams := lfc.F.OwnAux.ABIInfo().OutParams()
 	if len(outParams) != lfc.ResultCount {
-		lfc.F.fe.Fatalf(lfc.F.Entry.Pos, "open-coded defer result count %d does not match LLVM signature result count %d", len(outParams), lfc.ResultCount)
+		lfc.F.Fe.Fatalf(lfc.F.Entry.Pos, "open-coded defer result count %d does not match LLVM signature result count %d", len(outParams), lfc.ResultCount)
 	}
 	results := make([]llvm.Value, lfc.ReturnCount)
 	reshapeContext := &Value{Block: lfc.F.Entry, Pos: lfc.F.Entry.Pos}
@@ -4711,11 +4737,11 @@ func (lfc *LLVMFuncContext) emitOpenDeferRecovery() {
 			continue
 		}
 		if result.Name == nil {
-			lfc.F.fe.Fatalf(lfc.F.Entry.Pos, "open-coded defer result %d has no stack name", i)
+			lfc.F.Fe.Fatalf(lfc.F.Entry.Pos, "open-coded defer result %d has no stack name", i)
 		}
 		slot, ok := lfc.Locals[llvmLocalKeyForName(result.Name)]
 		if !ok {
-			lfc.F.fe.Fatalf(lfc.F.Entry.Pos, "open-coded defer result %d has no stack home", i)
+			lfc.F.Fe.Fatalf(lfc.F.Entry.Pos, "open-coded defer result %d has no stack home", i)
 		}
 		if resultSig.InMemory && slot.Value.C == lfc.LF.Param(resultSig.ParamIndex).C {
 			// The recovery path has already updated the caller-owned result
@@ -4728,7 +4754,7 @@ func (lfc *LLVMFuncContext) emitOpenDeferRecovery() {
 		value.SetVolatile(true)
 		value = lfc.llvmValueToABI(reshapeContext, value, result.Type, lfc.F.OwnAux.TypeOfResult(int64(i)), abiType, fmt.Sprintf("open.defer.result%d.abi", i))
 		if value.Type() != abiType {
-			lfc.F.fe.Fatalf(lfc.F.Entry.Pos, "open-coded defer result %d has incompatible LLVM ABI type", i)
+			lfc.F.Fe.Fatalf(lfc.F.Entry.Pos, "open-coded defer result %d has incompatible LLVM ABI type", i)
 		}
 		if resultSig.InMemory {
 			store := lfc.b.CreateStore(value, lfc.LF.Param(resultSig.ParamIndex))
@@ -4775,11 +4801,11 @@ func (lfc *LLVMFuncContext) llvmCanEmitMustTail(call *Value, aux *AuxCall) bool 
 		return false
 	}
 	switch call.Op {
-	case OpTailLECall:
+	case ssaop.OpTailLECall:
 		if aux.Fn == nil {
 			return false
 		}
-	case OpTailLECallInter:
+	case ssaop.OpTailLECallInter:
 	default:
 		return false
 	}
@@ -4791,12 +4817,12 @@ func (lfc *LLVMFuncContext) llvmCanEmitMustTail(call *Value, aux *AuxCall) bool 
 			callerSig = callerSig.withClosureContext()
 		}
 		calleeSig := llvmSignature(aux, lfc.F.Config.SoftFloat)
-		if call.Op == OpTailLECall {
+		if call.Op == ssaop.OpTailLECall {
 			calleeSig = llvmStaticCallSignature(aux, calleeSig)
 		}
 		return llvmMustTailSignaturesCompatible(callerSig, calleeSig)
 	}
-	return call.Op == OpTailLECall &&
+	return call.Op == ssaop.OpTailLECall &&
 		callerABI == obj.ABI0 && calleeABI == obj.ABIInternal &&
 		aux.NArgs() == 0 && aux.NResults() == 0 &&
 		lfc.F.OwnAux.NArgs() == 0 && lfc.F.OwnAux.NResults() == 0
@@ -4808,16 +4834,16 @@ func (lfc *LLVMFuncContext) llvmCanEmitMustTail(call *Value, aux *AuxCall) bool 
 // calls retain the call-and-return fallback.
 func (lfc *LLVMFuncContext) emitTailCallReturn(b *Block) {
 	mem := b.Controls[0]
-	if mem == nil || mem.Op != OpSelectN || len(mem.Args) != 1 || !mem.Type.IsMemory() {
-		b.Func.fe.Fatalf(b.Pos, "LLVM RetJmp control is not a tail-call memory selector")
+	if mem == nil || mem.Op != ssaop.OpSelectN || len(mem.Args) != 1 || !mem.Type.IsMemory() {
+		b.Func.Fe.Fatalf(b.Pos, "LLVM RetJmp control is not a tail-call memory selector")
 	}
 	call := mem.Args[0]
-	if call.Op != OpTailLECall && call.Op != OpTailLECallInter {
-		b.Func.fe.Fatalf(b.Pos, "LLVM RetJmp control selects non-tail call %s", call.Op)
+	if call.Op != ssaop.OpTailLECall && call.Op != ssaop.OpTailLECallInter {
+		b.Func.Fe.Fatalf(b.Pos, "LLVM RetJmp control selects non-tail call %s", call.Op)
 	}
-	aux := auxToCall(call.Aux)
+	aux := AuxToCall(call.Aux)
 	if aux == nil || int(aux.NResults()) != lfc.ResultCount {
-		b.Func.fe.Fatalf(b.Pos, "LLVM tail-call result count does not match caller")
+		b.Func.Fe.Fatalf(b.Pos, "LLVM tail-call result count does not match caller")
 	}
 
 	result := lfc.GenLV(call)
@@ -4890,10 +4916,10 @@ func (lfc *LLVMFuncContext) MappingName() {
 	// Several source names can refer to one argument. Visit the stable slot
 	// order, not the map, so renaming cannot depend on map iteration order.
 	for _, slot := range lfc.F.Names {
-		s := *slot
+		s := slot
 		vs := lfc.F.NamedValues[s]
 		for _, v := range vs {
-			if v.Op != OpArg {
+			if v.Op != ssaop.OpArg {
 				continue
 			}
 			if lv, ok := lfc.Vs[v.ID]; ok {
@@ -4907,35 +4933,35 @@ func llvmIsRuntimeGorecover(f *Func) bool {
 	return f.OwnAux != nil && f.OwnAux.Fn != nil && f.OwnAux.Fn.Name == "runtime.gorecover"
 }
 
-func llvmIsAtomicMemoryOp(op Op) bool {
+func llvmIsAtomicMemoryOp(op ssaop.Op) bool {
 	switch op {
-	case OpAtomicLoadPtr, OpAtomicLoad8, OpAtomicLoad32, OpAtomicLoad64,
-		OpAtomicLoadAcq32, OpAtomicLoadAcq64,
-		OpAtomicStore8, OpAtomicStore8Variant,
-		OpAtomicStore32, OpAtomicStore32Variant,
-		OpAtomicStore64, OpAtomicStore64Variant,
-		OpAtomicStorePtrNoWB, OpAtomicStoreRel32, OpAtomicStoreRel64,
-		OpAtomicAdd32, OpAtomicAdd32Variant, OpAtomicAdd64, OpAtomicAdd64Variant,
-		OpAtomicExchange8, OpAtomicExchange8Variant,
-		OpAtomicExchange32, OpAtomicExchange32Variant,
-		OpAtomicExchange64, OpAtomicExchange64Variant,
-		OpAtomicAnd8, OpAtomicAnd32,
-		OpAtomicAnd64value, OpAtomicAnd64valueVariant,
-		OpAtomicAnd32value, OpAtomicAnd32valueVariant,
-		OpAtomicAnd8value, OpAtomicAnd8valueVariant,
-		OpAtomicOr8, OpAtomicOr32,
-		OpAtomicOr64value, OpAtomicOr64valueVariant,
-		OpAtomicOr32value, OpAtomicOr32valueVariant,
-		OpAtomicOr8value, OpAtomicOr8valueVariant,
-		OpAtomicCompareAndSwap32, OpAtomicCompareAndSwap32Variant,
-		OpAtomicCompareAndSwap64, OpAtomicCompareAndSwap64Variant,
-		OpAtomicCompareAndSwapRel32:
+	case ssaop.OpAtomicLoadPtr, ssaop.OpAtomicLoad8, ssaop.OpAtomicLoad32, ssaop.OpAtomicLoad64,
+		ssaop.OpAtomicLoadAcq32, ssaop.OpAtomicLoadAcq64,
+		ssaop.OpAtomicStore8, ssaop.OpAtomicStore8Variant,
+		ssaop.OpAtomicStore32, ssaop.OpAtomicStore32Variant,
+		ssaop.OpAtomicStore64, ssaop.OpAtomicStore64Variant,
+		ssaop.OpAtomicStorePtrNoWB, ssaop.OpAtomicStoreRel32, ssaop.OpAtomicStoreRel64,
+		ssaop.OpAtomicAdd32, ssaop.OpAtomicAdd32Variant, ssaop.OpAtomicAdd64, ssaop.OpAtomicAdd64Variant,
+		ssaop.OpAtomicExchange8, ssaop.OpAtomicExchange8Variant,
+		ssaop.OpAtomicExchange32, ssaop.OpAtomicExchange32Variant,
+		ssaop.OpAtomicExchange64, ssaop.OpAtomicExchange64Variant,
+		ssaop.OpAtomicAnd8, ssaop.OpAtomicAnd32,
+		ssaop.OpAtomicAnd64value, ssaop.OpAtomicAnd64valueVariant,
+		ssaop.OpAtomicAnd32value, ssaop.OpAtomicAnd32valueVariant,
+		ssaop.OpAtomicAnd8value, ssaop.OpAtomicAnd8valueVariant,
+		ssaop.OpAtomicOr8, ssaop.OpAtomicOr32,
+		ssaop.OpAtomicOr64value, ssaop.OpAtomicOr64valueVariant,
+		ssaop.OpAtomicOr32value, ssaop.OpAtomicOr32valueVariant,
+		ssaop.OpAtomicOr8value, ssaop.OpAtomicOr8valueVariant,
+		ssaop.OpAtomicCompareAndSwap32, ssaop.OpAtomicCompareAndSwap32Variant,
+		ssaop.OpAtomicCompareAndSwap64, ssaop.OpAtomicCompareAndSwap64Variant,
+		ssaop.OpAtomicCompareAndSwapRel32:
 		return true
 	}
 	return false
 }
 
-func LLVMCompile(f *Func) {
+func LLVMCompile(f *Func, storeOrder func([]*Value, *SparseSet, []int32) []*Value, checkEnabled bool) {
 	defer llvmCompileOrder.enter(f.Frontend().Func())()
 
 	// Match native metadata emission when SSA construction lowered no defer.
@@ -4943,7 +4969,7 @@ func LLVMCompile(f *Func) {
 		f.OpenDeferBits = nil
 	}
 	if f.OwnAux == nil || f.OwnAux.Fn == nil || f.OwnAux.ABIInfo() == nil {
-		f.fe.Fatalf(f.Entry.Pos, "missing function ABI information in LLVM lowering for %s", f.Name)
+		f.Fe.Fatalf(f.Entry.Pos, "missing function ABI information in LLVM lowering for %s", f.Name)
 	}
 	sig := llvmSignature(f.OwnAux, f.Config.SoftFloat)
 	if llvmFunctionUsesClosureContext(f) {
@@ -4975,7 +5001,7 @@ func LLVMCompile(f *Func) {
 
 	FCtxt.LF = getOrInsertLLVMFunction(f.OwnAux.Fn.Name, sig, cc)
 	if FCtxt.LF.BasicBlocksCount() != 0 {
-		f.fe.Fatalf(f.Entry.Pos, "duplicate LLVM definition for %s", f.OwnAux.Fn.Name)
+		f.Fe.Fatalf(f.Entry.Pos, "duplicate LLVM definition for %s", f.OwnAux.Fn.Name)
 	}
 	// The entry block may come from an inlined callee in another file. The
 	// function's declaration, not that block, owns its subprogram location.
@@ -4988,20 +5014,20 @@ func LLVMCompile(f *Func) {
 	llvmDISubprogramVals[f.OwnAux.Fn] = FCtxt.LF
 	FCtxt.LF.SetSubprogram(FCtxt.DISubprogram)
 	FCtxt.LF.SetGC(goGCStrategy)
-	if cpu := llvmTargetCPU(f.Config.arch, buildcfg.GOAMD64); cpu != "" {
+	if cpu := llvmTargetCPU(f.Config.Arch, buildcfg.GOAMD64); cpu != "" {
 		// GOAMD64 levels are the standard x86-64 microarchitecture levels.
 		// Make the required instruction set visible to both LLVM optimization
 		// and instruction selection without selecting a host-specific CPU.
 		FCtxt.LF.AddTargetDependentFunctionAttr(llvmTargetCPUAttr, cpu)
 	}
-	features := llvmBaselineTargetFeatures(f.Config.arch, buildcfg.GOARM64)
+	features := llvmBaselineTargetFeatures(f.Config.Arch, buildcfg.GOARM64)
 	if floor := FCtxt.CPUFeatures.floor; floor != "" {
 		if features != "" {
 			features += ","
 		}
 		features += llvmCPUProfileByName(floor).targetFeatures
 	}
-	if base.Ctxt.Retpoline && f.Config.arch == "amd64" {
+	if base.Ctxt.Retpoline && f.Config.Arch == "amd64" {
 		if features != "" {
 			features += ","
 		}
@@ -5029,16 +5055,16 @@ func LLVMCompile(f *Func) {
 			// Heap-escaped output parameters are represented by a synthetic
 			// PAUTO named &result. IsOutputParamHeapAddr retains the semantic
 			// connection after the address becomes a mallocgc result rather than
-			// an OpLocalAddr.
+			// an ssaop.OpLocalAddr.
 			if slot.N == nil || !slot.N.IsOutputParamHeapAddr() {
 				continue
 			}
-			for _, value := range f.NamedValues[*slot] {
+			for _, value := range f.NamedValues[slot] {
 				if value.Type != nil && value.Type.IsPtr() {
 					// Zero-sized escaped results use a constant zerobase
 					// address, which remains available on the recovery path
 					// without either GC liveness or a stable stack home.
-					if value.Op == OpAddr {
+					if value.Op == ssaop.OpAddr {
 						continue
 					}
 					FCtxt.DeferResultKeys[value.ID] = llvmLocalKeyForName(slot.N)
@@ -5064,7 +5090,7 @@ func LLVMCompile(f *Func) {
 	}
 	if f.OpenDeferBits != nil {
 		if len(f.OpenDeferSlots) == 0 {
-			f.fe.Fatalf(f.Entry.Pos, "open-coded defer has no function slots")
+			f.Fe.Fatalf(f.Entry.Pos, "open-coded defer has no function slots")
 		}
 		FCtxt.OpenDeferBits = llvmLocalKeyForName(f.OpenDeferBits)
 		FCtxt.HasOpenDeferBits = true
@@ -5082,11 +5108,11 @@ func LLVMCompile(f *Func) {
 	setGoObjFunctionArgInfo(FCtxt.LF, f.OwnAux.Fn, f.OwnAux.ABIInfo())
 	inParams := f.OwnAux.ABIInfo().InParams()
 	if got, want := len(inParams), int(f.OwnAux.NArgs()); got != want {
-		f.fe.Fatalf(f.Entry.Pos, "LLVM parameter metadata count %d does not match signature count %d for %s", got, want, f.Name)
+		f.Fe.Fatalf(f.Entry.Pos, "LLVM parameter metadata count %d does not match signature count %d for %s", got, want, f.Name)
 	}
 	outParams := f.OwnAux.ABIInfo().OutParams()
 	if got, want := len(outParams), sig.ResultCount; got != want {
-		f.fe.Fatalf(f.Entry.Pos, "LLVM result metadata count %d does not match signature count %d for %s", got, want, f.Name)
+		f.Fe.Fatalf(f.Entry.Pos, "LLVM result metadata count %d does not match signature count %d for %s", got, want, f.Name)
 	}
 	for i, param := range inParams {
 		if param.Name != nil {
@@ -5154,22 +5180,22 @@ func LLVMCompile(f *Func) {
 	for _, BB := range f.Blocks {
 		for _, v := range BB.Values {
 			hasAtomicMemoryOp = hasAtomicMemoryOp || llvmIsAtomicMemoryOp(v.Op)
-			if (v.Op == OpInterCall || v.Op == OpInterLECall || v.Op == OpTailLECallInter) && len(v.Args) != 0 {
+			if (v.Op == ssaop.OpInterCall || v.Op == ssaop.OpInterLECall || v.Op == ssaop.OpTailLECallInter) && len(v.Args) != 0 {
 				code := v.Args[0]
-				if code.Op == OpLoad && code.Type.IsUintptr() && code.Uses == 1 {
+				if code.Op == ssaop.OpLoad && code.Type.IsUintptr() && code.Uses == 1 {
 					FCtxt.ItabMethods[code.ID] = true
 				}
 			}
-			if (v.Op == OpClosureCall || v.Op == OpClosureLECall) && len(v.Args) >= 2 {
+			if (v.Op == ssaop.OpClosureCall || v.Op == ssaop.OpClosureLECall) && len(v.Args) >= 2 {
 				code := v.Args[0]
-				if code.Op == OpLoad {
+				if code.Op == ssaop.OpLoad {
 					// A nil func value faults while loading its code word. Record
 					// loads only to preserve that behavior in LLVM; ClosureCall
 					// itself already defines the code/context contract and does not
 					// constrain how either value was produced.
 					FCtxt.ClosureCodeLoads[code.ID] = true
 				}
-			} else if v.Op == OpClosureCall || v.Op == OpClosureLECall {
+			} else if v.Op == ssaop.OpClosureCall || v.Op == ssaop.OpClosureLECall {
 				v.Fatalf("closure call has %d SSA arguments, want at least code, context, and memory", len(v.Args))
 			}
 		}
@@ -5200,13 +5226,13 @@ func LLVMCompile(f *Func) {
 		for i, name := range f.OpenDeferSlots {
 			key := llvmLocalKeyForName(name)
 			if index := FCtxt.OpenDeferSlots[key]; index != i+1 {
-				f.fe.Fatalf(name.Pos(), "open-coded defer stack slot %v has index %d, want %d", name, index, i+1)
+				f.Fe.Fatalf(name.Pos(), "open-coded defer stack slot %v has index %d, want %d", name, index, i+1)
 			}
 			if name.Type().Size() != int64(types.PtrSize) {
-				f.fe.Fatalf(name.Pos(), "invalid open-coded defer stack slot %v", name)
+				f.Fe.Fatalf(name.Pos(), "invalid open-coded defer stack slot %v", name)
 			}
 			if _, exists := FCtxt.Locals[key]; exists {
-				f.fe.Fatalf(name.Pos(), "duplicate open-coded defer stack slot %v", name)
+				f.Fe.Fatalf(name.Pos(), "duplicate open-coded defer stack slot %v", name)
 			}
 			offset := llvm.ConstInt(GlobalCtxt.Int64Type(), uint64(i)*uint64(types.PtrSize), false)
 			value := FCtxt.b.CreateGEP(
@@ -5224,15 +5250,15 @@ func LLVMCompile(f *Func) {
 		key := llvmLocalKeyForName(name)
 		if slot, ok := FCtxt.Locals[key]; ok {
 			if !types.Identical(slot.Type, name.Type()) {
-				f.fe.Fatalf(name.Pos(), "conflicting Go types for local stack slot %v", name)
+				f.Fe.Fatalf(name.Pos(), "conflicting Go types for local stack slot %v", name)
 			}
 			return slot, false
 		}
 		if name.Type().Alignment() <= 0 {
-			f.fe.Fatalf(name.Pos(), "invalid alignment %d for local stack slot %v", name.Type().Alignment(), name)
+			f.Fe.Fatalf(name.Pos(), "invalid alignment %d for local stack slot %v", name.Type().Alignment(), name)
 		}
 		if FCtxt.OpenDeferSlots[key] != 0 {
-			f.fe.Fatalf(name.Pos(), "open-coded defer stack slot %v was not preallocated", name)
+			f.Fe.Fatalf(name.Pos(), "open-coded defer stack slot %v was not preallocated", name)
 		}
 		if cgoUnsafeArgs && (name.Class == ir.PPARAM || name.Class == ir.PPARAMOUT) {
 			// CgoUnsafeArgs code may pass one ABI0 slot address to C, which can
@@ -5279,18 +5305,18 @@ func LLVMCompile(f *Func) {
 		}
 		assignment := outParams[i]
 		if len(assignment.Registers) != 0 {
-			f.fe.Fatalf(f.Entry.Pos, "LLVM goret result %d was assigned Go registers", i)
+			f.Fe.Fatalf(f.Entry.Pos, "LLVM goret result %d was assigned Go registers", i)
 		}
 		if assignment.Name == nil || !assignment.Name.OnStack() {
 			continue
 		}
 		goType := f.OwnAux.TypeOfResult(int64(i))
 		if goType.Size() == 0 || !types.Identical(goType, assignment.Name.Type()) {
-			f.fe.Fatalf(assignment.Name.Pos(), "invalid Go type for LLVM goret result %v", assignment.Name)
+			f.Fe.Fatalf(assignment.Name.Pos(), "invalid Go type for LLVM goret result %v", assignment.Name)
 		}
 		key := llvmLocalKeyForName(assignment.Name)
 		if _, exists := FCtxt.Locals[key]; exists {
-			f.fe.Fatalf(assignment.Name.Pos(), "duplicate LLVM goret result home %v", assignment.Name)
+			f.Fe.Fatalf(assignment.Name.Pos(), "duplicate LLVM goret result home %v", assignment.Name)
 		}
 		FCtxt.Locals[key] = llvmStackSlot{Value: FCtxt.LF.Param(result.ParamIndex), Type: assignment.Name.Type()}
 		if isDeferResultLocal(assignment.Name) {
@@ -5326,31 +5352,31 @@ func LLVMCompile(f *Func) {
 		}
 		assignment := inParams[i]
 		if len(assignment.Registers) != 0 {
-			f.fe.Fatalf(f.Entry.Pos, "LLVM byval parameter %d was assigned Go registers", i)
+			f.Fe.Fatalf(f.Entry.Pos, "LLVM byval parameter %d was assigned Go registers", i)
 		}
 		if assignment.Name == nil {
 			continue
 		}
 		goType := f.OwnAux.TypeOfArg(int64(i))
 		if goType.Size() == 0 || !types.Identical(goType, assignment.Name.Type()) {
-			f.fe.Fatalf(assignment.Name.Pos(), "invalid Go type for LLVM byval parameter %v", assignment.Name)
+			f.Fe.Fatalf(assignment.Name.Pos(), "invalid Go type for LLVM byval parameter %v", assignment.Name)
 		}
 		key := llvmLocalKeyForName(assignment.Name)
 		if _, exists := FCtxt.Locals[key]; exists {
-			f.fe.Fatalf(assignment.Name.Pos(), "duplicate LLVM byval parameter home %v", assignment.Name)
+			f.Fe.Fatalf(assignment.Name.Pos(), "duplicate LLVM byval parameter home %v", assignment.Name)
 		}
 		FCtxt.Locals[key] = llvmStackSlot{Value: FCtxt.LF.Param(i), Type: assignment.Name.Type()}
 	}
 	// Escape analysis names the pointer to a heap-backed result &result. SSA can
 	// keep that pointer only in a register, but panic recovery needs the same
 	// stable, whole-function local-slot semantics as an ordinary named result.
-	// Materialize &result even when no OpLocalAddr survived SSA optimization.
+	// Materialize &result even when no ssaop.OpLocalAddr survived SSA optimization.
 	for _, named := range f.Names {
 		if frontendFunc == nil || !frontendFunc.HasDefer() || named.N == nil || !named.N.IsOutputParamHeapAddr() {
 			continue
 		}
 		needed := false
-		for _, value := range f.NamedValues[*named] {
+		for _, value := range f.NamedValues[named] {
 			if _, ok := FCtxt.DeferResultKeys[value.ID]; ok {
 				needed = true
 				break
@@ -5361,7 +5387,7 @@ func LLVMCompile(f *Func) {
 		}
 		name := named.N
 		if !name.Type().IsPtr() {
-			f.fe.Fatalf(name.Pos(), "heap output parameter address %v has non-pointer type %v", name, name.Type())
+			f.Fe.Fatalf(name.Pos(), "heap output parameter address %v has non-pointer type %v", name, name.Type())
 		}
 		home, created := preallocateLocal(name, name.Sym().Name+".defer.home")
 		if !created {
@@ -5379,7 +5405,7 @@ func LLVMCompile(f *Func) {
 		// Reuse the ordinary parameter-home path established for the modeled
 		// ABI0 frame. CgoUnsafeArgs exposes the complete contiguous input area
 		// through one parameter address, so every non-empty input needs a home
-		// even when Go SSA contains no OpLocalAddr for it.
+		// even when Go SSA contains no ssaop.OpLocalAddr for it.
 		for _, param := range inParams {
 			if param.Name == nil || param.Type.Size() == 0 {
 				continue
@@ -5402,9 +5428,9 @@ func LLVMCompile(f *Func) {
 			}
 			var name *ir.Name
 			switch v.Op {
-			case OpLocalAddr:
+			case ssaop.OpLocalAddr:
 				name, _ = llvmLocalName(v)
-			case OpArgIntReg, OpArgFloatReg:
+			case ssaop.OpArgIntReg, ssaop.OpArgFloatReg:
 				// Dead-auto elimination may remove a parameter's LocalAddr
 				// while a forwarded register piece still uses its input value.
 				// Reuse the parameter-home initialization for these readers.
@@ -5460,12 +5486,12 @@ func LLVMCompile(f *Func) {
 		for _, call := range BB.Values {
 			argStart := 0
 			switch call.Op {
-			case OpStaticCall, OpStaticLECall, OpTailLECall:
-			case OpClosureCall, OpClosureLECall:
+			case ssaop.OpStaticCall, ssaop.OpStaticLECall, ssaop.OpTailLECall:
+			case ssaop.OpClosureCall, ssaop.OpClosureLECall:
 				argStart = 2
-			case OpInterCall, OpInterLECall, OpTailLECallInter:
+			case ssaop.OpInterCall, ssaop.OpInterLECall, ssaop.OpTailLECallInter:
 				argStart = 1
-			case OpMakeResult:
+			case ssaop.OpMakeResult:
 				for i, result := range FCtxt.Results {
 					value := call.Args[i]
 					if result.InMemory {
@@ -5476,7 +5502,7 @@ func LLVMCompile(f *Func) {
 			default:
 				continue
 			}
-			aux := auxToCall(call.Aux)
+			aux := AuxToCall(call.Aux)
 			if aux == nil {
 				call.Fatalf("call has no ABI information")
 			}
@@ -5544,15 +5570,15 @@ func LLVMCompile(f *Func) {
 	addressedResultSlots := make(map[llvmCallResultKey]llvmStackSlot)
 	for _, BB := range f.Blocks {
 		for _, v := range BB.Values {
-			if v.Op != OpSelectNAddr || v.Uses == 0 {
+			if v.Op != ssaop.OpSelectNAddr || v.Uses == 0 {
 				continue
 			}
 			if len(v.Args) != 1 || v.Type == nil || !v.Type.IsPtr() {
 				v.Fatalf("SelectNAddr has invalid arguments or type")
 			}
 			call := v.Args[0]
-			aux := auxToCall(call.Aux)
-			index := auxIntToInt64(v.AuxInt)
+			aux := AuxToCall(call.Aux)
+			index := AuxIntToInt64(v.AuxInt)
 			if aux == nil || index < 0 || index >= aux.NResults() {
 				v.Fatalf("SelectNAddr has invalid call result index %d", index)
 			}
@@ -5590,7 +5616,7 @@ func LLVMCompile(f *Func) {
 		zeroSlot := func(name *ir.Name, volatile bool) {
 			slot, ok := FCtxt.Locals[llvmLocalKeyForName(name)]
 			if !ok {
-				f.fe.Fatalf(f.Entry.Pos, "open-coded defer stack slot %v was not allocated", name)
+				f.Fe.Fatalf(f.Entry.Pos, "open-coded defer stack slot %v was not allocated", name)
 			}
 			if !CanSSA(slot.Type) {
 				length := llvm.ConstInt(getLLVMType(types.Types[types.TUINTPTR]), uint64(slot.Type.Size()), false)
@@ -5625,7 +5651,7 @@ func LLVMCompile(f *Func) {
 	for _, BB := range f.Blocks {
 		FCtxt.b.SetInsertPointAtEnd(FCtxt.BBs[BB.ID])
 		for _, v := range BB.Values {
-			if v.Op == OpPhi && !v.Type.IsMemory() {
+			if v.Op == ssaop.OpPhi && !v.Type.IsMemory() {
 				FCtxt.Vs[v.ID] = FCtxt.b.CreatePHI(getLLVMValueType(v.Type), v.String())
 			}
 		}
@@ -5656,7 +5682,7 @@ func LLVMCompile(f *Func) {
 			param = FCtxt.reshapeLLVMValueToType(param, want, "arg.bool.home")
 		}
 		if paramType.Size() != slot.Type.Size() || param.Type() != want {
-			f.fe.Fatalf(name.Pos(), "parameter home has incompatible physical ABI carrier")
+			f.Fe.Fatalf(name.Pos(), "parameter home has incompatible physical ABI carrier")
 		}
 		init := FCtxt.b.CreateStore(param, slot.Value)
 		init.SetAlignment(int(slot.Type.Alignment()))
@@ -5668,10 +5694,10 @@ func LLVMCompile(f *Func) {
 	// token, but loads do not produce a new token. Order each block against its
 	// store chain so reads of a token are emitted before the following memory
 	// operation, without applying the full native instruction scheduler.
-	sset := f.newSparseSet(f.NumValues())
-	defer f.retSparseSet(sset)
-	storeNumber := f.Cache.allocInt32Slice(f.NumValues())
-	defer f.Cache.freeInt32Slice(storeNumber)
+	sset := f.NewSparseSet(f.NumValues())
+	defer f.RetSparseSet(sset)
+	storeNumber := f.Cache.AllocInt32Slice(f.NumValues())
+	defer f.Cache.FreeInt32Slice(storeNumber)
 	postorder := f.Postorder()
 	ordered := make(map[ID][]*Value, len(postorder))
 	for _, BB := range postorder {
@@ -5703,7 +5729,7 @@ func LLVMCompile(f *Func) {
 	// Keep immediate per-function diagnostics for SSA consistency checking.
 	if checkEnabled {
 		if err := llvm.VerifyFunction(FCtxt.LF, llvm.PrintMessageAction); err != nil {
-			f.fe.Fatalf(f.Entry.Pos, "LLVM verifier failed for %s: %v", f.Name, err)
+			f.Fe.Fatalf(f.Entry.Pos, "LLVM verifier failed for %s: %v", f.Name, err)
 		}
 	}
 }

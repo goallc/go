@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"testing"
 
@@ -20,43 +21,43 @@ func TestLLVMGeneratedSIMDMaskSelect(t *testing.T) {
 	type2lTypes = make(map[*types.Type]llvm.Type)
 	defer func() { type2lTypes, CurrentModule = oldTypes, oldModule }()
 	for _, test := range []struct {
-		op                 Op
+		op                 ssaop.Op
 		width, resultWidth int
 	}{
-		{OpblendMaskedInt8x64, 512, 512},
-		{OpblendMaskedInt16x32, 512, 512},
-		{OpblendMaskedInt32x16, 512, 512},
-		{OpblendMaskedInt64x8, 512, 512},
-		{Opbroadcast1To16MaskedInt8x16, 128, 128},
-		{Opbroadcast1To32MaskedInt8x16, 128, 256},
-		{Opbroadcast1To64MaskedInt8x16, 128, 512},
-		{Opbroadcast1To16MaskedUint8x16, 128, 128},
-		{Opbroadcast1To32MaskedUint8x16, 128, 256},
-		{Opbroadcast1To64MaskedUint8x16, 128, 512},
-		{Opbroadcast1To8MaskedInt16x8, 128, 128},
-		{Opbroadcast1To16MaskedInt16x8, 128, 256},
-		{Opbroadcast1To32MaskedInt16x8, 128, 512},
-		{Opbroadcast1To8MaskedUint16x8, 128, 128},
-		{Opbroadcast1To16MaskedUint16x8, 128, 256},
-		{Opbroadcast1To32MaskedUint16x8, 128, 512},
-		{Opbroadcast1To4MaskedFloat32x4, 128, 128},
-		{Opbroadcast1To8MaskedFloat32x4, 128, 256},
-		{Opbroadcast1To16MaskedFloat32x4, 128, 512},
-		{Opbroadcast1To4MaskedInt32x4, 128, 128},
-		{Opbroadcast1To8MaskedInt32x4, 128, 256},
-		{Opbroadcast1To16MaskedInt32x4, 128, 512},
-		{Opbroadcast1To4MaskedUint32x4, 128, 128},
-		{Opbroadcast1To8MaskedUint32x4, 128, 256},
-		{Opbroadcast1To16MaskedUint32x4, 128, 512},
-		{Opbroadcast1To2MaskedFloat64x2, 128, 128},
-		{Opbroadcast1To4MaskedFloat64x2, 128, 256},
-		{Opbroadcast1To8MaskedFloat64x2, 128, 512},
-		{Opbroadcast1To2MaskedInt64x2, 128, 128},
-		{Opbroadcast1To4MaskedInt64x2, 128, 256},
-		{Opbroadcast1To8MaskedInt64x2, 128, 512},
-		{Opbroadcast1To2MaskedUint64x2, 128, 128},
-		{Opbroadcast1To4MaskedUint64x2, 128, 256},
-		{Opbroadcast1To8MaskedUint64x2, 128, 512},
+		{ssaop.OpIfElse8, 512, 512},
+		{ssaop.OpIfElse16, 512, 512},
+		{ssaop.OpIfElse32, 512, 512},
+		{ssaop.OpIfElse64, 512, 512},
+		{ssaop.Opbroadcast1To16MaskedInt8x16, 128, 128},
+		{ssaop.Opbroadcast1To32MaskedInt8x16, 128, 256},
+		{ssaop.Opbroadcast1To64MaskedInt8x16, 128, 512},
+		{ssaop.Opbroadcast1To16MaskedUint8x16, 128, 128},
+		{ssaop.Opbroadcast1To32MaskedUint8x16, 128, 256},
+		{ssaop.Opbroadcast1To64MaskedUint8x16, 128, 512},
+		{ssaop.Opbroadcast1To8MaskedInt16x8, 128, 128},
+		{ssaop.Opbroadcast1To16MaskedInt16x8, 128, 256},
+		{ssaop.Opbroadcast1To32MaskedInt16x8, 128, 512},
+		{ssaop.Opbroadcast1To8MaskedUint16x8, 128, 128},
+		{ssaop.Opbroadcast1To16MaskedUint16x8, 128, 256},
+		{ssaop.Opbroadcast1To32MaskedUint16x8, 128, 512},
+		{ssaop.Opbroadcast1To4MaskedFloat32x4, 128, 128},
+		{ssaop.Opbroadcast1To8MaskedFloat32x4, 128, 256},
+		{ssaop.Opbroadcast1To16MaskedFloat32x4, 128, 512},
+		{ssaop.Opbroadcast1To4MaskedInt32x4, 128, 128},
+		{ssaop.Opbroadcast1To8MaskedInt32x4, 128, 256},
+		{ssaop.Opbroadcast1To16MaskedInt32x4, 128, 512},
+		{ssaop.Opbroadcast1To4MaskedUint32x4, 128, 128},
+		{ssaop.Opbroadcast1To8MaskedUint32x4, 128, 256},
+		{ssaop.Opbroadcast1To16MaskedUint32x4, 128, 512},
+		{ssaop.Opbroadcast1To2MaskedFloat64x2, 128, 128},
+		{ssaop.Opbroadcast1To4MaskedFloat64x2, 128, 256},
+		{ssaop.Opbroadcast1To8MaskedFloat64x2, 128, 512},
+		{ssaop.Opbroadcast1To2MaskedInt64x2, 128, 128},
+		{ssaop.Opbroadcast1To4MaskedInt64x2, 128, 256},
+		{ssaop.Opbroadcast1To8MaskedInt64x2, 128, 512},
+		{ssaop.Opbroadcast1To2MaskedUint64x2, 128, 128},
+		{ssaop.Opbroadcast1To4MaskedUint64x2, 128, 256},
+		{ssaop.Opbroadcast1To8MaskedUint64x2, 128, 512},
 	} {
 		t.Run(test.op.String(), func(t *testing.T) {
 			info, _ := goALLCSIMDInfo(test.op)
@@ -70,7 +71,7 @@ func TestLLVMGeneratedSIMDMaskSelect(t *testing.T) {
 			defer builder.Dispose()
 			fn := llvm.AddFunction(module, "mask", llvm.FunctionType(getLLVMType(carriers[test.resultWidth]), nil, false))
 			builder.SetInsertPointAtEnd(llvm.AddBasicBlock(fn, "entry"))
-			args := []*Value{{ID: 1, Op: OpArg, Type: carriers[test.width]}, {ID: 2, Op: OpArg, Type: carriers[test.width]}, {ID: 3, Op: OpArg, Type: carriers[test.width]}}
+			args := []*Value{{ID: 1, Op: ssaop.OpArg, Type: carriers[test.width]}, {ID: 2, Op: ssaop.OpArg, Type: carriers[test.width]}, {ID: 3, Op: ssaop.OpArg, Type: carriers[test.width]}}
 			laneType := GlobalCtxt.IntType(bits)
 			mapped := map[ID]llvm.Value{}
 			values := [2][]llvm.Value{make([]llvm.Value, lanes), make([]llvm.Value, lanes)}
@@ -90,12 +91,12 @@ func TestLLVMGeneratedSIMDMaskSelect(t *testing.T) {
 					mask[i] = llvm.ConstInt(laneType, m, false)
 				}
 				mapped[3] = llvm.ConstBitCast(llvm.ConstVector(mask, false), getLLVMType(carriers[test.width]))
-				operands := args
+				operands := []*Value{args[1], args[2], args[0]}
 				if info.lowering == goALLCSIMDLowerBroadcastLowMasked {
 					operands = []*Value{args[0], args[2]}
 				}
 				ctx := &LLVMFuncContext{
-					F:           &Func{Config: &Config{arch: "amd64"}, Entry: &Block{CPUfeatures: CPUavx512}},
+					F:           &Func{Config: &Config{Arch: "amd64"}, Entry: &Block{CPUfeatures: CPUavx512}},
 					CPUFeatures: &llvmCPUFeaturePlan{floor: info.archInfo("amd64").cpuProfile},
 					Vs:          mapped, b: builder,
 				}

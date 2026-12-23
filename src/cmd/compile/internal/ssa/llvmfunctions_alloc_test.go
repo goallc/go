@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"cmd/internal/obj"
 	"fmt"
@@ -119,13 +120,13 @@ func TestLLVMFunctionNewObjectCalls(t *testing.T) {
 				args := []llvm.Value{fn.Param(0)}
 				call := b.CreateCall(sig.Type, callee, args, "")
 				call.SetInstructionCallConv(cc)
-				descriptor := &Value{Op: OpArg}
+				descriptor := &Value{Op: ssaop.OpArg}
 				if n >= 0 {
 					typ := types.NewArray(types.Types[types.TUINT8], n)
 					types.CalcSize(typ)
 					sym := &obj.LSym{Name: "type:allocation-test"}
 					sym.NewTypeInfo().Type = typ
-					descriptor = &Value{Op: OpAddr, Aux: sym}
+					descriptor = &Value{Op: ssaop.OpAddr, Aux: sym}
 				}
 				source := &Value{Args: []*Value{descriptor}}
 				llvmFunctions.bindCall(call, callee, args, cc, source)
@@ -202,7 +203,7 @@ func TestLLVMFunctionNewObjectReadableExtent(t *testing.T) {
 						types.CalcSize(typ)
 						sym := &obj.LSym{Name: "type:extent-test"}
 						sym.NewTypeInfo().Type = typ
-						source := &Value{Args: []*Value{{Op: OpAddr, Aux: sym}}}
+						source := &Value{Args: []*Value{{Op: ssaop.OpAddr, Aux: sym}}}
 						llvmFunctions.bindCall(call, callee, args, goABIInternalCallConv, source)
 					}
 					q := b.CreateGEP(i8, call, []llvm.Value{llvm.ConstInt(i64, offset, false)}, "q")

@@ -1898,7 +1898,7 @@ func (ctxt *Link) hostlink() {
 		// identical, so bootstrap's cache consistency check cannot converge.
 		// Go already carries its own build ID, as on ELF.
 		const noBuildID = "-Wl,--build-id=none"
-		if linkerFlagSupported(ctxt.Arch, argv[0], altLinker, noBuildID) {
+		if linkerFlagSupported(ctxt.Arch, ctxt.extld(), altLinker, noBuildID) {
 			argv = append(argv, noBuildID)
 		}
 		// Suppress generation of the PE file header timestamp,

@@ -25,6 +25,7 @@ import (
 	"cmd/compile/internal/rewriteresults"
 	"cmd/compile/internal/rttype"
 	"cmd/compile/internal/slice"
+	"cmd/compile/internal/ssa"
 	"cmd/compile/internal/ssacompile"
 	"cmd/compile/internal/ssagen"
 	"cmd/compile/internal/staticinit"
@@ -438,7 +439,6 @@ func Main(archInit func(*ssagen.ArchInfo)) {
 
 	if !base.Flag.EnableLLVM {
 		ssagen.CheckLargeStacks()
-		typecheck.CheckFuncStack()
 	}
 
 	if len(compilequeue) != 0 {

@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"testing"
 )
@@ -15,8 +16,8 @@ func TestLLVMLifetimeCyclicBlocks(t *testing.T) {
 	c := testConfig(t)
 	f := c.Fun("entry",
 		Bloc("entry",
-			Valu("mem", OpInitMem, types.TypeMem, 0, nil),
-			Valu("cond", OpConstBool, c.config.Types.Bool, 1, nil),
+			Valu("mem", ssaop.OpInitMem, types.TypeMem, 0, nil),
+			Valu("cond", ssaop.OpConstBool, c.config.Types.Bool, 1, nil),
 			If("cond", "left", "right")),
 		Bloc("left", If("cond", "right", "exit")),
 		Bloc("right", If("cond", "left", "self")),
@@ -37,12 +38,12 @@ func TestLLVMLifetimeCompleteInitialization(t *testing.T) {
 	local := c.Temp(typ)
 	f := c.Fun("entry",
 		Bloc("entry",
-			Valu("mem", OpInitMem, types.TypeMem, 0, nil),
-			Valu("sp", OpSP, c.config.Types.Uintptr, 0, nil),
-			Valu("def", OpVarDef, types.TypeMem, 0, local, "mem"),
-			Valu("addr", OpLocalAddr, typ.PtrTo(), 0, local, "sp", "def"),
-			Valu("zero", OpZero, types.TypeMem, 8, typ, "addr", "def"),
-			Valu("load", OpLoad, typ, 0, nil, "addr", "zero"),
+			Valu("mem", ssaop.OpInitMem, types.TypeMem, 0, nil),
+			Valu("sp", ssaop.OpSP, c.config.Types.Uintptr, 0, nil),
+			Valu("def", ssaop.OpVarDef, types.TypeMem, 0, local, "mem"),
+			Valu("addr", ssaop.OpLocalAddr, typ.PtrTo(), 0, local, "sp", "def"),
+			Valu("zero", ssaop.OpZero, types.TypeMem, 8, typ, "addr", "def"),
+			Valu("load", ssaop.OpLoad, typ, 0, nil, "addr", "zero"),
 			Exit("zero")))
 	addr, zero, load := f.values["addr"], f.values["zero"], f.values["load"]
 	if !llvmLifetimeInitializedInBlock(addr, []*Value{addr, zero, load}) {
@@ -55,8 +56,8 @@ func TestLLVMLifetimeCompleteInitialization(t *testing.T) {
 	if llvmLifetimeInitializedInBlock(addr, []*Value{addr, zero}) {
 		t.Fatal("partial initialization must preserve the old lifetime")
 	}
-	value := addr.Block.NewValue0(addr.Pos, OpConst64, typ)
-	store := addr.Block.NewValue3(addr.Pos, OpStore, types.TypeMem, addr, value, f.values["def"])
+	value := addr.Block.NewValue0(addr.Pos, ssaop.OpConst64, typ)
+	store := addr.Block.NewValue3(addr.Pos, ssaop.OpStore, types.TypeMem, addr, value, f.values["def"])
 	if !llvmLifetimeInitializedInBlock(addr, []*Value{addr, value, store}) {
 		t.Fatal("complete store initialization was not recognized")
 	}

@@ -463,7 +463,7 @@ func setGoObjContentAddressableMetadata(fn llvm.Value) {
 
 // llvmGoDataRef returns the module-global address for a compiler LSym. Local
 // data symbols use the same semantic type cache as final data lowering so an
-// early OpAddr and the later initializer always agree on the global type.
+// early ssaop.OpAddr and the later initializer always agree on the global type.
 func llvmGoDataRef(s *obj.LSym) llvm.Value {
 	if s == nil {
 		base.Fatalf("nil Go data symbol in LLVM lowering")
@@ -471,7 +471,7 @@ func llvmGoDataRef(s *obj.LSym) llvm.Value {
 	if llvmGoObjReferenceName(s) != s.Name {
 		return llvmExternalDataRef(s, nil)
 	}
-	// FuncPCABI0 carries an ABI0 LSym through OpAddr, but bodyless assembly
+	// FuncPCABI0 carries an ABI0 LSym through ssaop.OpAddr, but bodyless assembly
 	// functions still have the unresolved Sxxx kind here. Recover the semantic
 	// function identity from the front end before choosing an LLVM GlobalValue;
 	// ABI alone is insufficient because ordinary data symbols also use ABI0.
@@ -598,7 +598,7 @@ func (l *llvmDataLowerer) dataLayout(s *obj.LSym) llvmDataLayout {
 		return layout
 	}
 	layout := makeLLVMDataLayout(s, len(l.dataBytes(s)))
-	// Early OpAddr references can precede the final LSym layout. Reuse only
+	// Early ssaop.OpAddr references can precede the final LSym layout. Reuse only
 	// layouts prepared by LowerGoObjData, across its declaration/initializer
 	// passes. Relocation-free layouts need no sorting or retained slice.
 	if l.lowered[s] && len(layout.relocs) != 0 {

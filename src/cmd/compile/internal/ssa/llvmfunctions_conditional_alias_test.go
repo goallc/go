@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"cmd/internal/obj"
 	"fmt"
@@ -79,7 +80,7 @@ func TestLLVMFunctionConditionalAlias(t *testing.T) {
 				defer b.Dispose()
 				b.SetInsertPointAtEnd(llvm.AddBasicBlock(fn, "entry"))
 				args := fn.Params()[1:]
-				source := &Value{Args: []*Value{{Op: OpArg}}}
+				source := &Value{Args: []*Value{{Op: ssaop.OpArg}}}
 				switch tc.name {
 				case "makemap", "makemap64":
 					if tc.mode == "nil" {
@@ -91,7 +92,7 @@ func TestLLVMFunctionConditionalAlias(t *testing.T) {
 						types.CalcSize(typ)
 						sym := &obj.LSym{Name: "type:conditional-alias"}
 						sym.NewTypeInfo().Type = typ
-						source.Args[0] = &Value{Op: OpAddr, Aux: sym}
+						source.Args[0] = &Value{Op: ssaop.OpAddr, Aux: sym}
 					}
 					index := 2
 					if tc.name == "makeslicecopy" {
@@ -110,21 +111,21 @@ func TestLLVMFunctionConditionalAlias(t *testing.T) {
 						if tc.count > 0 {
 							s = "x"
 						}
-						source.Args[0] = &Value{Op: OpConstString, Aux: StringToAux(s)}
+						source.Args[0] = &Value{Op: ssaop.OpConstString, Aux: StringToAux(s)}
 					}
 					if tc.mode == "made" {
-						source.Args[0] = &Value{Op: OpStringMake, Args: []*Value{{Op: OpArg}, {Op: OpConst64, AuxInt: tc.count}}}
+						source.Args[0] = &Value{Op: ssaop.OpStringMake, Args: []*Value{{Op: ssaop.OpArg}, {Op: ssaop.OpConst64, AuxInt: tc.count}}}
 					}
 				case "convTslice":
-					op := OpConstNil
+					op := ssaop.OpConstNil
 					if tc.mode == "global" {
-						op = OpAddr
+						op = ssaop.OpAddr
 					}
 					if tc.mode == "local" {
-						op = OpLocalAddr
+						op = ssaop.OpLocalAddr
 					}
 					if tc.mode != "dynamic" {
-						source.Args[0] = &Value{Op: OpSliceMake, Args: []*Value{{Op: op}, {Op: OpConst64, AuxInt: 1}, {Op: OpConst64, AuxInt: 1}}}
+						source.Args[0] = &Value{Op: ssaop.OpSliceMake, Args: []*Value{{Op: op}, {Op: ssaop.OpConst64, AuxInt: 1}, {Op: ssaop.OpConst64, AuxInt: 1}}}
 					}
 				}
 				call := b.CreateCall(sig.Type, callee, args, "result")

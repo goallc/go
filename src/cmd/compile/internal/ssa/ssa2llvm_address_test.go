@@ -7,6 +7,8 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/block"
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"fmt"
 	"strings"
@@ -43,27 +45,27 @@ func TestLLVMScaledPointerOffset(t *testing.T) {
 			pointer := GlobalCtxt.PointerType(0)
 			integer := GlobalCtxt.Int64Type()
 			goInteger := types.Types[types.TUINT64]
-			shiftOp := OpLsh64x64
+			shiftOp := ssaop.OpLsh64x64
 			if test.narrow {
 				integer = GlobalCtxt.Int32Type()
 				goInteger = types.Types[types.TUINT32]
-				shiftOp = OpLsh32x64
+				shiftOp = ssaop.OpLsh32x64
 			}
 			fn := llvm.AddFunction(module, "address", llvm.FunctionType(pointer, []llvm.Type{pointer, integer, GlobalCtxt.Int64Type(), pointer}, false))
 			entryLLVM := llvm.AddBasicBlock(fn, "entry")
-			entry := &Block{ID: 1, Kind: BlockRet}
+			entry := &Block{ID: 1, Kind: block.BlockRet}
 			base := &Value{ID: 1, Type: types.Types[types.TUNSAFEPTR]}
 			index := &Value{ID: 2, Type: goInteger}
-			count := &Value{ID: 3, Op: OpConst64, Type: types.Types[types.TUINT64], AuxInt: test.count}
+			count := &Value{ID: 3, Op: ssaop.OpConst64, Type: types.Types[types.TUINT64], AuxInt: test.count}
 			shift := &Value{ID: 4, Op: shiftOp, Type: goInteger, Block: entry, Args: []*Value{index, count}, Uses: 1}
-			address := &Value{ID: 5, Op: OpAddPtr, Type: base.Type, Block: entry, Args: []*Value{base, shift}}
+			address := &Value{ID: 5, Op: ssaop.OpAddPtr, Type: base.Type, Block: entry, Args: []*Value{base, shift}}
 			context := &LLVMFuncContext{
 				BBs: map[ID]llvm.BasicBlock{entry.ID: entryLLVM},
 				Vs:  map[ID]llvm.Value{base.ID: fn.Param(0), index.ID: fn.Param(1)},
 				LF:  fn, b: builder, ResultCount: 1, ReturnCount: 1,
 			}
 			if test.dynamic {
-				count.Op = OpArg
+				count.Op = ssaop.OpArg
 				context.Vs[count.ID] = fn.Param(2)
 			}
 			if test.shared {

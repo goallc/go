@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"fmt"
 	"strings"
@@ -34,12 +35,12 @@ func TestLLVMSIMDMaskedMemory(t *testing.T) {
 				ptr := GlobalCtxt.PointerType(0)
 				fn := llvm.AddFunction(module, "masked", llvm.FunctionType(GlobalCtxt.VoidType(), []llvm.Type{ptr, getLLVMType(typ)}, false))
 				builder.SetInsertPointAtEnd(llvm.AddBasicBlock(fn, "entry"))
-				address := &Value{ID: 1, Op: OpArg, Type: types.NewPtr(typ)}
-				mask := &Value{ID: 2, Op: OpArg, Type: typ}
-				mem := &Value{ID: 3, Op: OpInitMem, Type: types.TypeMem}
-				load := &Value{ID: 4, Op: []Op{OpLoadMasked8, OpLoadMasked16, OpLoadMasked32, OpLoadMasked64}[i], Type: typ, Args: []*Value{address, mask, mem}}
-				store := &Value{ID: 5, Op: []Op{OpStoreMasked8, OpStoreMasked16, OpStoreMasked32, OpStoreMasked64}[i], Type: types.TypeMem, Aux: typ, Args: []*Value{address, mask, load, mem}}
-				ctx := &LLVMFuncContext{F: &Func{Config: &Config{arch: "amd64"}}, CPUFeatures: &llvmCPUFeaturePlan{floor: goCPUProfileX86AVX512}, Vs: map[ID]llvm.Value{1: fn.Param(0), 2: fn.Param(1)}, b: builder}
+				address := &Value{ID: 1, Op: ssaop.OpArg, Type: types.NewPtr(typ)}
+				mask := &Value{ID: 2, Op: ssaop.OpArg, Type: typ}
+				mem := &Value{ID: 3, Op: ssaop.OpInitMem, Type: types.TypeMem}
+				load := &Value{ID: 4, Op: []ssaop.Op{ssaop.OpLoadMasked8, ssaop.OpLoadMasked16, ssaop.OpLoadMasked32, ssaop.OpLoadMasked64}[i], Type: typ, Args: []*Value{address, mask, mem}}
+				store := &Value{ID: 5, Op: []ssaop.Op{ssaop.OpStoreMasked8, ssaop.OpStoreMasked16, ssaop.OpStoreMasked32, ssaop.OpStoreMasked64}[i], Type: types.TypeMem, Aux: typ, Args: []*Value{address, mask, load, mem}}
+				ctx := &LLVMFuncContext{F: &Func{Config: &Config{Arch: "amd64"}}, CPUFeatures: &llvmCPUFeaturePlan{floor: goCPUProfileX86AVX512}, Vs: map[ID]llvm.Value{1: fn.Param(0), 2: fn.Param(1)}, b: builder}
 				ctx.GenLV(store)
 				builder.CreateRetVoid()
 				if err := llvm.VerifyModule(module, llvm.ReturnStatusAction); err != nil {

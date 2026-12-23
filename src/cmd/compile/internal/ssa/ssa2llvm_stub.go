@@ -11,7 +11,8 @@ import (
 	"cmd/internal/obj"
 )
 
-func LLVMCompile(f *Func) {}
+func LLVMCompile(f *Func, storeOrder func([]*Value, *SparseSet, []int32) []*Value, checkEnabled bool) {
+}
 
 func InitModule(pkg *types.Pkg) {
 }

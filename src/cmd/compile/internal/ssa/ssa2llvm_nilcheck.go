@@ -8,6 +8,7 @@ package ssa
 
 import (
 	"cmd/compile/internal/base"
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/internal/obj"
 
 	"github.com/goallc/go-llvm"
@@ -20,7 +21,7 @@ const llvmImplicitNilCheckTag = "goallc"
 
 // llvmPanicmem returns the compiler-owned Go object symbol and the only LLVM
 // signature accepted for runtime.panicmem. Unlike ordinary compiler-generated
-// runtime calls, OpNilCheck has no AuxCall and panicmem is not part of the
+// runtime calls, ssaop.OpNilCheck has no AuxCall and panicmem is not part of the
 // compiler builtin table, so keep this adaptation local to LLVM lowering.
 func llvmPanicmem() (llvm.Value, llvmFuncSignature) {
 	sym := base.Ctxt.LookupABI(llvmPanicmemName, obj.ABIInternal)
@@ -74,7 +75,7 @@ func (lfc *LLVMFuncContext) nilCheckMarkers(intrinsic llvm.Value) []llvm.Value {
 func (lfc *LLVMFuncContext) replacePhiPredecessor(from, to llvm.BasicBlock) {
 	for _, bb := range lfc.F.Blocks {
 		for _, v := range bb.Values {
-			if v.Op != OpPhi || v.Type.IsMemory() {
+			if v.Op != ssaop.OpPhi || v.Type.IsMemory() {
 				continue
 			}
 			lfc.Vs[v.ID].ReplaceIncomingBlock(from, to)
@@ -90,11 +91,11 @@ func (lfc *LLVMFuncContext) expandNilCheckIntrinsics() {
 		return
 	}
 	if intrinsic.BasicBlocksCount() != 0 {
-		lfc.F.fe.Fatalf(lfc.F.Entry.Pos, "LLVM nil-check intrinsic has a definition")
+		lfc.F.Fe.Fatalf(lfc.F.Entry.Pos, "LLVM nil-check intrinsic has a definition")
 	}
 	expectedType := llvm.FunctionType(GlobalCtxt.VoidType(), []llvm.Type{GlobalCtxt.PointerType(0)}, false)
 	if intrinsic.GlobalValueType() != expectedType {
-		lfc.F.fe.Fatalf(lfc.F.Entry.Pos, "LLVM nil-check intrinsic has an invalid type")
+		lfc.F.Fe.Fatalf(lfc.F.Entry.Pos, "LLVM nil-check intrinsic has an invalid type")
 	}
 
 	markers := lfc.nilCheckMarkers(intrinsic)
@@ -103,11 +104,11 @@ func (lfc *LLVMFuncContext) expandNilCheckIntrinsics() {
 
 	for _, call := range markers {
 		if call.OperandsCount() != 2 || call.Operand(0).Type() != GlobalCtxt.PointerType(0) {
-			lfc.F.fe.Fatalf(lfc.F.Entry.Pos, "LLVM nil-check intrinsic call has invalid operands")
+			lfc.F.Fe.Fatalf(lfc.F.Entry.Pos, "LLVM nil-check intrinsic call has invalid operands")
 		}
 		before := call.InstructionParent()
 		if before.IsNil() || llvm.NextInstruction(call).IsNil() {
-			lfc.F.fe.Fatalf(lfc.F.Entry.Pos, "LLVM nil-check intrinsic is not followed by a block terminator")
+			lfc.F.Fe.Fatalf(lfc.F.Entry.Pos, "LLVM nil-check intrinsic is not followed by a block terminator")
 		}
 		debugLoc := call.InstructionDebugLoc()
 
@@ -123,7 +124,7 @@ func (lfc *LLVMFuncContext) expandNilCheckIntrinsics() {
 
 		checked := call.Operand(0)
 		call.EraseFromParentAsInstruction()
-		// The marker was emitted at the Go OpNilCheck position. Preserve its
+		// The marker was emitted at the Go ssaop.OpNilCheck position. Preserve its
 		// complete DILocation, including any inlined-at chain, on the explicit
 		// control flow and panic call that replace it. Otherwise a recovered
 		// panic inherits the preceding source line in Go's pcline table.
@@ -155,7 +156,7 @@ func (lfc *LLVMFuncContext) expandNilCheckIntrinsics() {
 	}
 
 	if !intrinsic.FirstUse().IsNil() {
-		lfc.F.fe.Fatalf(lfc.F.Entry.Pos, "unexpanded LLVM nil-check intrinsic use")
+		lfc.F.Fe.Fatalf(lfc.F.Entry.Pos, "unexpanded LLVM nil-check intrinsic use")
 	}
 	intrinsic.EraseFromParentAsFunction()
 

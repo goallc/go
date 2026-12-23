@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/block"
 	"cmd/compile/internal/types"
 	"strings"
 	"testing"
@@ -36,12 +37,12 @@ func TestLLVMBranchLikelihood(t *testing.T) {
 			entryLLVM := llvm.AddBasicBlock(function, "entry")
 			trueLLVM := llvm.AddBasicBlock(function, "yes")
 			falseLLVM := llvm.AddBasicBlock(function, "no")
-			entry := &Block{ID: 1, Kind: BlockIf, Likely: test.prediction}
-			yes := &Block{ID: 2, Kind: BlockRet}
-			no := &Block{ID: 3, Kind: BlockRet}
+			entry := &Block{ID: 1, Kind: block.BlockIf, Likely: test.prediction}
+			yes := &Block{ID: 2, Kind: block.BlockRet}
+			no := &Block{ID: 3, Kind: block.BlockRet}
 			control := &Value{ID: 1, Type: types.Types[types.TBOOL]}
 			entry.Controls[0] = control
-			entry.Succs = []Edge{{b: yes}, {b: no}}
+			entry.Succs = []Edge{{B: yes}, {B: no}}
 			context := &LLVMFuncContext{
 				BBs: map[ID]llvm.BasicBlock{entry.ID: entryLLVM, yes.ID: trueLLVM, no.ID: falseLLVM},
 				Vs:  map[ID]llvm.Value{control.ID: function.Param(0)},

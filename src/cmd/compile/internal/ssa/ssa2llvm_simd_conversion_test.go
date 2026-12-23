@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"fmt"
 	"strings"
@@ -20,21 +21,21 @@ func TestLLVMGeneratedSIMDIntegerConversions(t *testing.T) {
 	type2lTypes = make(map[*types.Type]llvm.Type)
 	defer func() { type2lTypes, CurrentModule = oldTypes, oldModule }()
 	for _, test := range []struct {
-		op                                 Op
+		op                                 ssaop.Op
 		inBits, inLanes, outBits, outLanes int
 		cast                               string
 	}{
-		{OpExtendLo8ToInt16Int8x16, 8, 16, 16, 8, "sext"},
-		{OpExtendLo4ToUint32Uint8x16, 8, 16, 32, 4, "zext"},
-		{OpExtendLo2ToInt64Int16x8, 16, 8, 64, 2, "sext"},
-		{OpExtendLo4ToUint64Uint8x16, 8, 16, 64, 4, "zext"},
-		{OpExtendLo8ToInt64Int8x16, 8, 16, 64, 8, "sext"},
-		{OpExtendToInt16Int8x16, 8, 16, 16, 16, "sext"},
-		{OpExtendToUint32Uint16x16, 16, 16, 32, 16, "zext"},
-		{OpTruncToInt8Int64x2, 64, 2, 8, 16, "trunc"},
-		{OpTruncToUint16Uint32x4, 32, 4, 16, 8, "trunc"},
-		{OpTruncToInt32Int64x8, 64, 8, 32, 8, "trunc"},
-		{OpTruncToUint8Uint16x32, 16, 32, 8, 32, "trunc"},
+		{ssaop.OpExtendToInt16Int8x16, 8, 16, 16, 8, "sext"},
+		{ssaop.OpExtendToUint32Uint8x16, 8, 16, 32, 4, "zext"},
+		{ssaop.OpExtendToInt64Int16x8, 16, 8, 64, 2, "sext"},
+		{ssaop.OpExtendToUint64Uint8x16, 8, 16, 64, 4, "zext"},
+		{ssaop.OpExtendToInt64Int8x16, 8, 16, 64, 8, "sext"},
+		{ssaop.OpExtendToInt16Int8x16, 8, 16, 16, 16, "sext"},
+		{ssaop.OpExtendToUint32Uint16x16, 16, 16, 32, 16, "zext"},
+		{ssaop.OpTruncToInt8Int64x2, 64, 2, 8, 16, "trunc"},
+		{ssaop.OpTruncToUint16Uint32x4, 32, 4, 16, 8, "trunc"},
+		{ssaop.OpTruncToInt32Int64x8, 64, 8, 32, 8, "trunc"},
+		{ssaop.OpTruncToUint8Uint16x32, 16, 32, 8, 32, "trunc"},
 	} {
 		for _, carrier := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/carrier=%v", test.op, carrier), func(t *testing.T) {
@@ -60,11 +61,11 @@ func TestLLVMGeneratedSIMDIntegerConversions(t *testing.T) {
 				function := llvm.AddFunction(module, "convert", llvm.FunctionType(resultType, []llvm.Type{getLLVMType(input)}, false))
 				builder.SetInsertPointAtEnd(llvm.AddBasicBlock(function, "entry"))
 				context := &LLVMFuncContext{
-					F:  &Func{Config: &Config{arch: "amd64"}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}},
+					F:  &Func{Config: &Config{Arch: "amd64"}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}},
 					Vs: make(map[ID]llvm.Value), b: builder,
 				}
 				context.CPUFeatures = llvmPlanCPUFeatures(context.F)
-				x := &Value{ID: 1, Op: OpArg, Type: input}
+				x := &Value{ID: 1, Op: ssaop.OpArg, Type: input}
 				context.Vs[x.ID] = function.Param(0)
 				v := &Value{ID: 2, Op: test.op, Type: output, Args: []*Value{x}}
 				builder.CreateRet(context.GenLV(v))

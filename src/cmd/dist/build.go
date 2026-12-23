@@ -1046,6 +1046,7 @@ func cmdbootstrap() {
 	}
 
 	setup()
+	writeGeneratedFiles()
 	installGoallcRuntime()
 
 	timelog("build", "toolchain1 and go_bootstrap")

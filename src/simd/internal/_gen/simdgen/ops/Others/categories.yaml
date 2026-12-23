@@ -1,11 +1,9 @@
 !sum
 - go: LeadingZeros
-  llvmLowering: leading-zeros
   commutative: false
   documentation: !string |-
     // NAME counts the leading zeros of each element in x.
 - go: LeadingSignBits
-  llvmLowering: leading-sign-bits
   commutative: false
   documentation: !string |-
     // NAME counts the leading sign bits of each element in x.

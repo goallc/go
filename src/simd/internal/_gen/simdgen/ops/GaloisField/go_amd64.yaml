@@ -1,6 +1,5 @@
 !sum
 - go: GaloisFieldAffineTransform
-  llvmLowering: gf-affine
   asm: VGF2P8AFFINEQB
   operandOrder: 2I # 2nd operand, then immediate
   in: &AffineArgs
@@ -19,7 +18,6 @@
   - *uint8
 
 - go: GaloisFieldAffineTransformInverse
-  llvmLowering: gf-affine-inverse
   asm: VGF2P8AFFINEINVQB
   operandOrder: 2I # 2nd operand, then immediate
   in: *AffineArgs
@@ -27,7 +25,6 @@
   - *uint8
 
 - go: GaloisFieldMul
-  llvmLowering: gf-mul
   asm: VGF2P8MULB
   in:
   - *uint8
@@ -36,7 +33,6 @@
   - *uint8
 
 - go: carrylessMultiply
-  llvmLowering: carryless-mul
   documentation: !string |-
     // NAME computes one of four possible Galois polynomial
     // products of selected high and low halves of x and y,
@@ -57,7 +53,6 @@
   hideMaskMethods: true
 
 - go: carrylessMultiply
-  llvmLowering: carryless-mul
   documentation: !string |-
     // NAME computes one of two possible Galois polynomial
     // products of selected high and low halves of each of the two
@@ -78,7 +73,6 @@
   hideMaskMethods: true
 
 - go: carrylessMultiply
-  llvmLowering: carryless-mul
   documentation: !string |-
     // NAME computes one of four possible Galois polynomial
     // products of selected high and low halves of each of the four

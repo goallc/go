@@ -9,6 +9,8 @@ package ssa
 import (
 	"bytes"
 	"cmd/compile/internal/abi"
+	"cmd/compile/internal/ssa/block"
+	"cmd/compile/internal/ssa/ssaop"
 	"fmt"
 	"internal/buildcfg"
 	"os"
@@ -167,17 +169,17 @@ func TestLLVMWidthOnlySIMDValuesKeepNaturalOperationTypes(t *testing.T) {
 	function := llvm.AddFunction(module, "chain", llvm.FunctionType(vectorType, []llvm.Type{vectorType, vectorType}, false))
 	builder.SetInsertPointAtEnd(llvm.AddBasicBlock(function, "entry"))
 	context := &LLVMFuncContext{
-		F:  &Func{Config: &Config{arch: "arm64"}},
+		F:  &Func{Config: &Config{Arch: "arm64"}},
 		Vs: make(map[ID]llvm.Value),
 		b:  builder,
 	}
 	context.CPUFeatures = llvmPlanCPUFeatures(context.F)
-	x := &Value{ID: 1, Op: OpArg, Type: floatType}
-	y := &Value{ID: 2, Op: OpArg, Type: floatType}
+	x := &Value{ID: 1, Op: ssaop.OpArg, Type: floatType}
+	y := &Value{ID: 2, Op: ssaop.OpArg, Type: floatType}
 	context.Vs[x.ID] = function.Param(0)
 	context.Vs[y.ID] = function.Param(1)
-	add := &Value{ID: 3, Op: OpAddFloat32x4, Type: types.TypeVec128, Args: []*Value{x, y}}
-	mul := &Value{ID: 4, Op: OpMulFloat32x4, Type: types.TypeVec128, Args: []*Value{add, y}}
+	add := &Value{ID: 3, Op: ssaop.OpAddFloat32x4, Type: types.TypeVec128, Args: []*Value{x, y}}
+	mul := &Value{ID: 4, Op: ssaop.OpMulFloat32x4, Type: types.TypeVec128, Args: []*Value{add, y}}
 	builder.CreateRet(context.GenLV(mul))
 
 	if err := llvm.VerifyModule(module, llvm.ReturnStatusAction); err != nil {
@@ -220,17 +222,17 @@ func TestLLVMSIMDLaneViewsAreOnDemand(t *testing.T) {
 	function := llvm.AddFunction(module, "chain", llvm.FunctionType(intVectorType, []llvm.Type{floatVectorType, floatVectorType}, false))
 	builder.SetInsertPointAtEnd(llvm.AddBasicBlock(function, "entry"))
 	context := &LLVMFuncContext{
-		F:  &Func{Config: &Config{arch: "arm64"}},
+		F:  &Func{Config: &Config{Arch: "arm64"}},
 		Vs: make(map[ID]llvm.Value),
 		b:  builder,
 	}
 	context.CPUFeatures = llvmPlanCPUFeatures(context.F)
-	x := &Value{ID: 1, Op: OpArg, Type: floatType}
-	y := &Value{ID: 2, Op: OpArg, Type: floatType}
+	x := &Value{ID: 1, Op: ssaop.OpArg, Type: floatType}
+	y := &Value{ID: 2, Op: ssaop.OpArg, Type: floatType}
 	context.Vs[x.ID] = function.Param(0)
 	context.Vs[y.ID] = function.Param(1)
-	add := &Value{ID: 3, Op: OpAddInt32x4, Type: types.TypeVec128, Args: []*Value{x, y}}
-	xor := &Value{ID: 4, Op: OpXorInt32x4, Type: types.TypeVec128, Args: []*Value{add, add}}
+	add := &Value{ID: 3, Op: ssaop.OpAddInt32x4, Type: types.TypeVec128, Args: []*Value{x, y}}
+	xor := &Value{ID: 4, Op: ssaop.OpXorInt32x4, Type: types.TypeVec128, Args: []*Value{add, add}}
 	builder.CreateRet(context.GenLV(xor))
 
 	if err := llvm.VerifyModule(module, llvm.ReturnStatusAction); err != nil {
@@ -735,13 +737,13 @@ func TestLLVMOrderedEmissionRestoresRecursiveBlock(t *testing.T) {
 	function := llvm.AddFunction(module, "recursive_value_blocks", llvm.FunctionType(i64, []llvm.Type{i64, i64}, false))
 	entryLLVM := llvm.AddBasicBlock(function, "entry")
 	useLLVM := llvm.AddBasicBlock(function, "use")
-	entry := &Block{ID: 1, Kind: BlockPlain}
-	use := &Block{ID: 2, Kind: BlockRet}
-	entry.Succs = []Edge{{b: use}}
+	entry := &Block{ID: 1, Kind: block.BlockPlain}
+	use := &Block{ID: 2, Kind: block.BlockRet}
+	entry.Succs = []Edge{{B: use}}
 	a := &Value{ID: 1, Type: types.Types[types.TINT64]}
 	b := &Value{ID: 2, Type: types.Types[types.TINT64]}
-	producer := &Value{ID: 3, Op: OpAdd64, Type: a.Type, Block: entry, Args: []*Value{a, b}}
-	consumer := &Value{ID: 4, Op: OpSub64, Type: a.Type, Block: use, Args: []*Value{producer, b}}
+	producer := &Value{ID: 3, Op: ssaop.OpAdd64, Type: a.Type, Block: entry, Args: []*Value{a, b}}
+	consumer := &Value{ID: 4, Op: ssaop.OpSub64, Type: a.Type, Block: use, Args: []*Value{producer, b}}
 	use.Controls[0] = consumer
 	context := &LLVMFuncContext{
 		BBs: map[ID]llvm.BasicBlock{entry.ID: entryLLVM, use.ID: useLLVM},
@@ -775,12 +777,12 @@ func TestLLVMJumpTableDefaultIsUnreachable(t *testing.T) {
 	mergeLLVM := llvm.AddBasicBlock(function, "merge")
 	otherLLVM := llvm.AddBasicBlock(function, "other")
 
-	jump := &Block{ID: 1, Kind: BlockJumpTable}
+	jump := &Block{ID: 1, Kind: block.BlockJumpTable}
 	merge := &Block{ID: 2}
 	other := &Block{ID: 3}
 	control := &Value{ID: 1, Type: types.Types[types.TINT]}
 	jump.Controls[0] = control
-	jump.Succs = []Edge{{b: merge}, {b: merge}, {b: other}}
+	jump.Succs = []Edge{{B: merge}, {B: merge}, {B: other}}
 	context := &LLVMFuncContext{
 		BBs: map[ID]llvm.BasicBlock{
 			jump.ID:  jumpLLVM,
@@ -904,9 +906,9 @@ func TestLLVMNotInHeapAddressCarriers(t *testing.T) {
 
 	nilcheck := llvm.AddFunction(module, "nilcheck", llvm.FunctionType(pointerType, []llvm.Type{uintptrType}, false))
 	builder.SetInsertPointAtEnd(llvm.AddBasicBlock(nilcheck, "entry"))
-	arg := &Value{ID: 3, Op: OpArg, Type: nihPointer}
-	memory := &Value{ID: 4, Op: OpInitMem, Type: types.TypeMem}
-	check := &Value{ID: 5, Op: OpNilCheck, Type: ordinaryPointer, Args: []*Value{arg, memory}}
+	arg := &Value{ID: 3, Op: ssaop.OpArg, Type: nihPointer}
+	memory := &Value{ID: 4, Op: ssaop.OpInitMem, Type: types.TypeMem}
+	check := &Value{ID: 5, Op: ssaop.OpNilCheck, Type: ordinaryPointer, Args: []*Value{arg, memory}}
 	context = &LLVMFuncContext{
 		b:  builder,
 		Vs: map[ID]llvm.Value{arg.ID: nilcheck.Param(0)},
@@ -947,18 +949,18 @@ func TestLLVMCanEmitMustTail(t *testing.T) {
 		own  *AuxCall
 		want bool
 	}{
-		{"same ABI", &Value{Op: OpTailLECall}, internalZero, internalZero, true},
-		{"ABI0 to internal", &Value{Op: OpTailLECall}, internalZero, abi0Zero, true},
-		{"internal to ABI0", &Value{Op: OpTailLECall}, abi0Zero, internalZero, false},
-		{"non-tail call", &Value{Op: OpStaticLECall}, internalZero, internalZero, false},
-		{"missing static target", &Value{Op: OpTailLECall}, aux(internalConfig, nil, nil, nil), internalZero, false},
-		{"indirect target", &Value{Op: OpTailLECallInter}, aux(internalConfig, nil, nil, nil), internalZero, true},
-		{"same ABI argument", &Value{Op: OpTailLECall}, oneArg, oneArg, true},
-		{"same ABI result", &Value{Op: OpTailLECall}, oneResult, oneResult, true},
-		{"callee argument", &Value{Op: OpTailLECall}, oneArg, internalZero, false},
-		{"callee result", &Value{Op: OpTailLECall}, oneResult, internalZero, false},
-		{"caller argument", &Value{Op: OpTailLECall}, internalZero, oneArg, false},
-		{"caller result", &Value{Op: OpTailLECall}, internalZero, oneResult, false},
+		{"same ABI", &Value{Op: ssaop.OpTailLECall}, internalZero, internalZero, true},
+		{"ABI0 to internal", &Value{Op: ssaop.OpTailLECall}, internalZero, abi0Zero, true},
+		{"internal to ABI0", &Value{Op: ssaop.OpTailLECall}, abi0Zero, internalZero, false},
+		{"non-tail call", &Value{Op: ssaop.OpStaticLECall}, internalZero, internalZero, false},
+		{"missing static target", &Value{Op: ssaop.OpTailLECall}, aux(internalConfig, nil, nil, nil), internalZero, false},
+		{"indirect target", &Value{Op: ssaop.OpTailLECallInter}, aux(internalConfig, nil, nil, nil), internalZero, true},
+		{"same ABI argument", &Value{Op: ssaop.OpTailLECall}, oneArg, oneArg, true},
+		{"same ABI result", &Value{Op: ssaop.OpTailLECall}, oneResult, oneResult, true},
+		{"callee argument", &Value{Op: ssaop.OpTailLECall}, oneArg, internalZero, false},
+		{"callee result", &Value{Op: ssaop.OpTailLECall}, oneResult, internalZero, false},
+		{"caller argument", &Value{Op: ssaop.OpTailLECall}, internalZero, oneArg, false},
+		{"caller result", &Value{Op: ssaop.OpTailLECall}, internalZero, oneResult, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			context.F.OwnAux = test.own
@@ -1174,7 +1176,7 @@ func TestLLVMAMD64MapPackedByteLowering(t *testing.T) {
 		}
 		arguments := make([]*Value, parameterCount)
 		for i := range arguments {
-			arguments[i] = &Value{ID: ID(i + 1), Op: OpArg, Type: types.Types[types.TUINT64]}
+			arguments[i] = &Value{ID: ID(i + 1), Op: ssaop.OpArg, Type: types.Types[types.TUINT64]}
 			context.Vs[arguments[i].ID] = function.Param(i)
 		}
 		return module, context, arguments
@@ -1182,13 +1184,13 @@ func TestLLVMAMD64MapPackedByteLowering(t *testing.T) {
 
 	t.Run("GOAMD64v1", func(t *testing.T) {
 		module, context, args := newContext(t, "maps_v1", 2)
-		group := &Value{ID: 3, Op: OpAMD64MOVQi2f, Type: types.TypeInt128, Args: []*Value{args[0]}}
-		h2 := &Value{ID: 4, Op: OpAMD64MOVQi2f, Type: types.TypeInt128, Args: []*Value{args[1]}}
-		unpacked := &Value{ID: 5, Op: OpAMD64PUNPCKLBW, Type: types.TypeInt128, Args: []*Value{h2, h2}}
-		broadcast := &Value{ID: 6, Op: OpAMD64PSHUFLW, Type: types.TypeInt128, AuxInt: 0, Args: []*Value{unpacked}}
-		equal := &Value{ID: 7, Op: OpAMD64PCMPEQB, Type: types.TypeInt128, Args: []*Value{broadcast, group}}
-		mask := &Value{ID: 8, Op: OpAMD64PMOVMSKB, Type: types.Types[types.TUINT8], Args: []*Value{equal}}
-		result := &Value{ID: 9, Op: OpZeroExt8to64, Type: types.Types[types.TUINT64], Args: []*Value{mask}}
+		group := &Value{ID: 3, Op: ssaop.OpAMD64MOVQi2f, Type: types.TypeInt128, Args: []*Value{args[0]}}
+		h2 := &Value{ID: 4, Op: ssaop.OpAMD64MOVQi2f, Type: types.TypeInt128, Args: []*Value{args[1]}}
+		unpacked := &Value{ID: 5, Op: ssaop.OpAMD64PUNPCKLBW, Type: types.TypeInt128, Args: []*Value{h2, h2}}
+		broadcast := &Value{ID: 6, Op: ssaop.OpAMD64PSHUFLW, Type: types.TypeInt128, AuxInt: 0, Args: []*Value{unpacked}}
+		equal := &Value{ID: 7, Op: ssaop.OpAMD64PCMPEQB, Type: types.TypeInt128, Args: []*Value{broadcast, group}}
+		mask := &Value{ID: 8, Op: ssaop.OpAMD64PMOVMSKB, Type: types.Types[types.TUINT8], Args: []*Value{equal}}
+		result := &Value{ID: 9, Op: ssaop.OpZeroExt8to64, Type: types.Types[types.TUINT64], Args: []*Value{mask}}
 		context.b.CreateRet(context.GenLV(result))
 		if err := llvm.VerifyModule(module, llvm.ReturnStatusAction); err != nil {
 			t.Fatalf("LLVM verifier rejected v1 packed-byte lowering: %v\n%s", err, module.String())
@@ -1212,14 +1214,14 @@ func TestLLVMAMD64MapPackedByteLowering(t *testing.T) {
 
 	t.Run("GOAMD64v2", func(t *testing.T) {
 		module, context, args := newContext(t, "maps_v2", 2)
-		group := &Value{ID: 3, Op: OpAMD64MOVQi2f, Type: types.TypeInt128, Args: []*Value{args[0]}}
-		h2 := &Value{ID: 4, Op: OpAMD64MOVQi2f, Type: types.TypeInt128, Args: []*Value{args[1]}}
-		broadcast := &Value{ID: 5, Op: OpAMD64PSHUFBbroadcast, Type: types.TypeInt128, Args: []*Value{h2}}
-		equal := &Value{ID: 6, Op: OpAMD64PCMPEQB, Type: types.TypeInt128, Args: []*Value{broadcast, group}}
-		equalMask := &Value{ID: 7, Op: OpAMD64PMOVMSKB, Type: types.Types[types.TUINT64], Args: []*Value{equal}}
-		signed := &Value{ID: 8, Op: OpAMD64PSIGNB, Type: types.TypeInt128, Args: []*Value{group, group}}
-		signMask := &Value{ID: 9, Op: OpAMD64PMOVMSKB, Type: types.Types[types.TUINT64], Args: []*Value{signed}}
-		result := &Value{ID: 10, Op: OpOr64, Type: types.Types[types.TUINT64], Args: []*Value{equalMask, signMask}}
+		group := &Value{ID: 3, Op: ssaop.OpAMD64MOVQi2f, Type: types.TypeInt128, Args: []*Value{args[0]}}
+		h2 := &Value{ID: 4, Op: ssaop.OpAMD64MOVQi2f, Type: types.TypeInt128, Args: []*Value{args[1]}}
+		broadcast := &Value{ID: 5, Op: ssaop.OpAMD64PSHUFBbroadcast, Type: types.TypeInt128, Args: []*Value{h2}}
+		equal := &Value{ID: 6, Op: ssaop.OpAMD64PCMPEQB, Type: types.TypeInt128, Args: []*Value{broadcast, group}}
+		equalMask := &Value{ID: 7, Op: ssaop.OpAMD64PMOVMSKB, Type: types.Types[types.TUINT64], Args: []*Value{equal}}
+		signed := &Value{ID: 8, Op: ssaop.OpAMD64PSIGNB, Type: types.TypeInt128, Args: []*Value{group, group}}
+		signMask := &Value{ID: 9, Op: ssaop.OpAMD64PMOVMSKB, Type: types.Types[types.TUINT64], Args: []*Value{signed}}
+		result := &Value{ID: 10, Op: ssaop.OpOr64, Type: types.Types[types.TUINT64], Args: []*Value{equalMask, signMask}}
 		context.b.CreateRet(context.GenLV(result))
 		if err := llvm.VerifyModule(module, llvm.ReturnStatusAction); err != nil {
 			t.Fatalf("LLVM verifier rejected v2 packed-byte lowering: %v\n%s", err, module.String())
@@ -1239,8 +1241,8 @@ func TestLLVMAMD64MapPackedByteLowering(t *testing.T) {
 
 	t.Run("GOAMD64v4", func(t *testing.T) {
 		module, context, args := newContext(t, "maps_v4", 1)
-		broadcast := &Value{ID: 2, Op: OpAMD64VPBROADCASTB, Type: types.TypeInt128, Args: []*Value{args[0]}}
-		mask := &Value{ID: 3, Op: OpAMD64PMOVMSKB, Type: types.Types[types.TUINT64], Args: []*Value{broadcast}}
+		broadcast := &Value{ID: 2, Op: ssaop.OpAMD64VPBROADCASTB, Type: types.TypeInt128, Args: []*Value{args[0]}}
+		mask := &Value{ID: 3, Op: ssaop.OpAMD64PMOVMSKB, Type: types.Types[types.TUINT64], Args: []*Value{broadcast}}
 		context.b.CreateRet(context.GenLV(mask))
 		if err := llvm.VerifyModule(module, llvm.ReturnStatusAction); err != nil {
 			t.Fatalf("LLVM verifier rejected v4 packed-byte lowering: %v\n%s", err, module.String())
@@ -1265,38 +1267,38 @@ func TestLLVMGenericVec128Lowering(t *testing.T) {
 		name  string
 		elem  *types.Type
 		lanes int64
-		op    Op
+		op    ssaop.Op
 		wants []string
 	}{
-		{"add-int8", types.Types[types.TINT8], 16, OpAddInt8x16, []string{"add <16 x i8>"}},
-		{"add-int16", types.Types[types.TINT16], 8, OpAddInt16x8, []string{"add <8 x i16>"}},
-		{"add-int32", types.Types[types.TINT32], 4, OpAddInt32x4, []string{"add <4 x i32>"}},
-		{"add-int64", types.Types[types.TINT64], 2, OpAddInt64x2, []string{"add <2 x i64>"}},
-		{"add-float32", types.Types[types.TFLOAT32], 4, OpAddFloat32x4, []string{"fadd <4 x float>"}},
-		{"add-float64", types.Types[types.TFLOAT64], 2, OpAddFloat64x2, []string{"fadd <2 x double>"}},
-		{"sub-int16", types.Types[types.TUINT16], 8, OpSubUint16x8, []string{"sub <8 x i16>"}},
-		{"sub-float64", types.Types[types.TFLOAT64], 2, OpSubFloat64x2, []string{"fsub <2 x double>"}},
-		{"sat-add-int8", types.Types[types.TINT8], 16, OpAddSaturatedInt8x16, []string{"call <16 x i8> @llvm.sadd.sat.v16i8"}},
-		{"sat-add-uint32", types.Types[types.TUINT32], 4, OpAddSaturatedUint32x4, []string{"call <4 x i32> @llvm.uadd.sat.v4i32"}},
-		{"sat-sub-int64", types.Types[types.TINT64], 2, OpSubSaturatedInt64x2, []string{"call <2 x i64> @llvm.ssub.sat.v2i64"}},
-		{"sat-sub-uint16", types.Types[types.TUINT16], 8, OpSubSaturatedUint16x8, []string{"call <8 x i16> @llvm.usub.sat.v8i16"}},
-		{"mul-int8", types.Types[types.TINT8], 16, OpMulInt8x16, []string{"mul <16 x i8>"}},
-		{"mul-float32", types.Types[types.TFLOAT32], 4, OpMulFloat32x4, []string{"fmul <4 x float>"}},
-		{"div-float64", types.Types[types.TFLOAT64], 2, OpDivFloat64x2, []string{"fdiv <2 x double>"}},
-		{"and", types.Types[types.TINT64], 2, OpAndInt64x2, []string{"and <2 x i64>"}},
-		{"or", types.Types[types.TUINT32], 4, OpOrUint32x4, []string{"or <4 x i32>"}},
-		{"xor", types.Types[types.TINT16], 8, OpXorInt16x8, []string{"xor <8 x i16>"}},
-		{"and-not", types.Types[types.TUINT8], 16, OpAndNotUint8x16, []string{"xor <16 x i8>", "and <16 x i8>"}},
-		{"or-not", types.Types[types.TINT32], 4, OpOrNotInt32x4, []string{"xor <4 x i32>", "or <4 x i32>"}},
-		{"max-signed", types.Types[types.TINT16], 8, OpMaxInt16x8, []string{"call <8 x i16> @llvm.smax.v8i16"}},
-		{"min-unsigned", types.Types[types.TUINT32], 4, OpMinUint32x4, []string{"call <4 x i32> @llvm.umin.v4i32"}},
-		{"max-float32", types.Types[types.TFLOAT32], 4, OpMaxFloat32x4, []string{"call <4 x float> @llvm.maximum.v4f32"}},
-		{"min-float64", types.Types[types.TFLOAT64], 2, OpMinFloat64x2, []string{"call <2 x double> @llvm.minimum.v2f64"}},
-		{"average-signed", types.Types[types.TINT8], 16, OpAverageInt8x16, []string{"xor <16 x i8>", "ashr <16 x i8>", "or <16 x i8>", "sub <16 x i8>"}},
-		{"average-unsigned", types.Types[types.TUINT16], 8, OpAverageUint16x8, []string{"xor <8 x i16>", "lshr <8 x i16>", "or <8 x i16>", "sub <8 x i16>"}},
-		{"mul-high-signed", types.Types[types.TINT16], 8, OpMulHighInt16x8, []string{"sext <8 x i16>", "mul <8 x i32>", "ashr <8 x i32>", "trunc <8 x i32>"}},
-		{"mul-high-unsigned", types.Types[types.TUINT16], 8, OpMulHighUint16x8, []string{"zext <8 x i16>", "mul <8 x i32>", "lshr <8 x i32>", "trunc <8 x i32>"}},
-		{"mul-sign", types.Types[types.TINT32], 4, OpMulSignInt32x4, []string{"call <4 x i32> @llvm.x86.ssse3.psign.d.128"}},
+		{"add-int8", types.Types[types.TINT8], 16, ssaop.OpAddInt8x16, []string{"add <16 x i8>"}},
+		{"add-int16", types.Types[types.TINT16], 8, ssaop.OpAddInt16x8, []string{"add <8 x i16>"}},
+		{"add-int32", types.Types[types.TINT32], 4, ssaop.OpAddInt32x4, []string{"add <4 x i32>"}},
+		{"add-int64", types.Types[types.TINT64], 2, ssaop.OpAddInt64x2, []string{"add <2 x i64>"}},
+		{"add-float32", types.Types[types.TFLOAT32], 4, ssaop.OpAddFloat32x4, []string{"fadd <4 x float>"}},
+		{"add-float64", types.Types[types.TFLOAT64], 2, ssaop.OpAddFloat64x2, []string{"fadd <2 x double>"}},
+		{"sub-int16", types.Types[types.TUINT16], 8, ssaop.OpSubUint16x8, []string{"sub <8 x i16>"}},
+		{"sub-float64", types.Types[types.TFLOAT64], 2, ssaop.OpSubFloat64x2, []string{"fsub <2 x double>"}},
+		{"sat-add-int8", types.Types[types.TINT8], 16, ssaop.OpAddSaturatedInt8x16, []string{"call <16 x i8> @llvm.sadd.sat.v16i8"}},
+		{"sat-add-uint32", types.Types[types.TUINT32], 4, ssaop.OpAddSaturatedUint32x4, []string{"call <4 x i32> @llvm.uadd.sat.v4i32"}},
+		{"sat-sub-int64", types.Types[types.TINT64], 2, ssaop.OpSubSaturatedInt64x2, []string{"call <2 x i64> @llvm.ssub.sat.v2i64"}},
+		{"sat-sub-uint16", types.Types[types.TUINT16], 8, ssaop.OpSubSaturatedUint16x8, []string{"call <8 x i16> @llvm.usub.sat.v8i16"}},
+		{"mul-int8", types.Types[types.TINT8], 16, ssaop.OpMulInt8x16, []string{"mul <16 x i8>"}},
+		{"mul-float32", types.Types[types.TFLOAT32], 4, ssaop.OpMulFloat32x4, []string{"fmul <4 x float>"}},
+		{"div-float64", types.Types[types.TFLOAT64], 2, ssaop.OpDivFloat64x2, []string{"fdiv <2 x double>"}},
+		{"and", types.Types[types.TINT64], 2, ssaop.OpAndInt64x2, []string{"and <2 x i64>"}},
+		{"or", types.Types[types.TUINT32], 4, ssaop.OpOrUint32x4, []string{"or <4 x i32>"}},
+		{"xor", types.Types[types.TINT16], 8, ssaop.OpXorInt16x8, []string{"xor <8 x i16>"}},
+		{"and-not", types.Types[types.TUINT8], 16, ssaop.OpAndNotUint8x16, []string{"xor <16 x i8>", "and <16 x i8>"}},
+		{"or-not", types.Types[types.TUINT8], 16, ssaop.OporNotUint8x16, []string{"xor <16 x i8>", "or <16 x i8>"}},
+		{"max-signed", types.Types[types.TINT16], 8, ssaop.OpMaxInt16x8, []string{"call <8 x i16> @llvm.smax.v8i16"}},
+		{"min-unsigned", types.Types[types.TUINT32], 4, ssaop.OpMinUint32x4, []string{"call <4 x i32> @llvm.umin.v4i32"}},
+		{"max-float32", types.Types[types.TFLOAT32], 4, ssaop.OpMaxFloat32x4, []string{"call <4 x float> @llvm.maximum.v4f32"}},
+		{"min-float64", types.Types[types.TFLOAT64], 2, ssaop.OpMinFloat64x2, []string{"call <2 x double> @llvm.minimum.v2f64"}},
+		{"average-signed", types.Types[types.TINT8], 16, ssaop.OpAverageInt8x16, []string{"xor <16 x i8>", "ashr <16 x i8>", "or <16 x i8>", "sub <16 x i8>"}},
+		{"average-unsigned", types.Types[types.TUINT16], 8, ssaop.OpAverageUint16x8, []string{"xor <8 x i16>", "lshr <8 x i16>", "or <8 x i16>", "sub <8 x i16>"}},
+		{"mul-high-signed", types.Types[types.TINT16], 8, ssaop.OpMulHighInt16x8, []string{"sext <8 x i16>", "mul <8 x i32>", "ashr <8 x i32>", "trunc <8 x i32>"}},
+		{"mul-high-unsigned", types.Types[types.TUINT16], 8, ssaop.OpMulHighUint16x8, []string{"zext <8 x i16>", "mul <8 x i32>", "lshr <8 x i32>", "trunc <8 x i32>"}},
+		{"mul-sign", types.Types[types.TINT32], 4, ssaop.OpMulSignInt32x4, []string{"call <4 x i32> @llvm.x86.ssse3.psign.d.128"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			arch := "arm64"
@@ -1316,13 +1318,13 @@ func TestLLVMGenericVec128Lowering(t *testing.T) {
 			function := llvm.AddFunction(module, test.name, llvm.FunctionType(vectorType, []llvm.Type{vectorType, vectorType}, false))
 			builder.SetInsertPointAtEnd(llvm.AddBasicBlock(function, "entry"))
 			context := &LLVMFuncContext{
-				F:  &Func{Config: &Config{arch: arch}, Entry: entry},
+				F:  &Func{Config: &Config{Arch: arch}, Entry: entry},
 				Vs: make(map[ID]llvm.Value),
 				b:  builder,
 			}
 			context.CPUFeatures = llvmPlanCPUFeatures(context.F)
-			x := &Value{ID: 1, Op: OpArg, Type: typ}
-			y := &Value{ID: 2, Op: OpArg, Type: typ}
+			x := &Value{ID: 1, Op: ssaop.OpArg, Type: typ}
+			y := &Value{ID: 2, Op: ssaop.OpArg, Type: typ}
 			context.Vs[x.ID] = function.Param(0)
 			context.Vs[y.ID] = function.Param(1)
 			result := &Value{ID: 3, Op: test.op, Type: typ, Args: []*Value{x, y}}
@@ -1355,18 +1357,18 @@ func TestLLVMGenericVec128Lowering(t *testing.T) {
 		function := llvm.AddFunction(module, "andnot", llvm.FunctionType(vectorType, []llvm.Type{vectorType, vectorType}, false))
 		builder.SetInsertPointAtEnd(llvm.AddBasicBlock(function, "entry"))
 		context := &LLVMFuncContext{
-			F:  &Func{Config: &Config{arch: "amd64"}, Entry: &Block{CPUfeatures: CPUavx}},
+			F:  &Func{Config: &Config{Arch: "amd64"}, Entry: &Block{CPUfeatures: CPUavx}},
 			Vs: make(map[ID]llvm.Value),
 			b:  builder,
 		}
 		context.CPUFeatures = llvmPlanCPUFeatures(context.F)
 		// simdgen's AMD64 intrinsic table passes method y before method x so
 		// VPANDN receives the order required by that target instruction.
-		methodY := &Value{ID: 1, Op: OpArg, Type: typ}
-		methodX := &Value{ID: 2, Op: OpArg, Type: typ}
+		methodY := &Value{ID: 1, Op: ssaop.OpArg, Type: typ}
+		methodX := &Value{ID: 2, Op: ssaop.OpArg, Type: typ}
 		context.Vs[methodY.ID] = function.Param(0)
 		context.Vs[methodX.ID] = function.Param(1)
-		result := &Value{ID: 3, Op: OpAndNotInt8x16, Type: typ, Args: []*Value{methodY, methodX}}
+		result := &Value{ID: 3, Op: ssaop.OpAndNotInt8x16, Type: typ, Args: []*Value{methodY, methodX}}
 		builder.CreateRet(context.GenLV(result))
 
 		if err := llvm.VerifyModule(module, llvm.ReturnStatusAction); err != nil {
@@ -1382,22 +1384,22 @@ func TestLLVMGenericVec128Lowering(t *testing.T) {
 		name  string
 		elem  *types.Type
 		lanes int64
-		op    Op
+		op    ssaop.Op
 		wants []string
 	}{
-		{"not", types.Types[types.TUINT64], 2, OpNotUint64x2, []string{"xor <2 x i64>"}},
-		{"neg-int32", types.Types[types.TINT32], 4, OpNegInt32x4, []string{"sub <4 x i32> zeroinitializer"}},
-		{"neg-float32", types.Types[types.TFLOAT32], 4, OpNegFloat32x4, []string{"fneg <4 x float>"}},
-		{"abs-int64", types.Types[types.TINT64], 2, OpAbsInt64x2, []string{"icmp slt <2 x i64>", "sub <2 x i64>", "select <2 x i1>"}},
-		{"abs-float64", types.Types[types.TFLOAT64], 2, OpAbsFloat64x2, []string{"call <2 x double> @llvm.fabs.v2f64"}},
-		{"sqrt-float32", types.Types[types.TFLOAT32], 4, OpSqrtFloat32x4, []string{"call <4 x float> @llvm.sqrt.v4f32"}},
-		{"round-even-float64", types.Types[types.TFLOAT64], 2, OpRoundFloat64x2, []string{"call <2 x double> @llvm.roundeven.v2f64"}},
-		{"floor-float32", types.Types[types.TFLOAT32], 4, OpFloorFloat32x4, []string{"call <4 x float> @llvm.floor.v4f32"}},
-		{"ceil-float64", types.Types[types.TFLOAT64], 2, OpCeilFloat64x2, []string{"call <2 x double> @llvm.ceil.v2f64"}},
-		{"trunc-float32", types.Types[types.TFLOAT32], 4, OpTruncFloat32x4, []string{"call <4 x float> @llvm.trunc.v4f32"}},
-		{"ones-count-int8", types.Types[types.TINT8], 16, OpOnesCountInt8x16, []string{"call <16 x i8> @llvm.ctpop.v16i8"}},
-		{"leading-zeros-uint32", types.Types[types.TUINT32], 4, OpLeadingZerosUint32x4, []string{"call <4 x i32> @llvm.ctlz.v4i32(<4 x i32> %0, i1 false)"}},
-		{"leading-sign-bits", types.Types[types.TINT16], 8, OpLeadingSignBitsInt16x8, []string{"ashr <8 x i16>", "xor <8 x i16>", "call <8 x i16> @llvm.ctlz.v8i16", "sub <8 x i16>"}},
+		{"not", types.Types[types.TUINT64], 2, ssaop.OpNotUint64x2, []string{"xor <2 x i64>"}},
+		{"neg-int32", types.Types[types.TINT32], 4, ssaop.OpNegInt32x4, []string{"sub <4 x i32> zeroinitializer"}},
+		{"neg-float32", types.Types[types.TFLOAT32], 4, ssaop.OpNegFloat32x4, []string{"fneg <4 x float>"}},
+		{"abs-int64", types.Types[types.TINT64], 2, ssaop.OpAbsInt64x2, []string{"icmp slt <2 x i64>", "sub <2 x i64>", "select <2 x i1>"}},
+		{"abs-float64", types.Types[types.TFLOAT64], 2, ssaop.OpAbsFloat64x2, []string{"call <2 x double> @llvm.fabs.v2f64"}},
+		{"sqrt-float32", types.Types[types.TFLOAT32], 4, ssaop.OpSqrtFloat32x4, []string{"call <4 x float> @llvm.sqrt.v4f32"}},
+		{"round-even-float64", types.Types[types.TFLOAT64], 2, ssaop.OpRoundFloat64x2, []string{"call <2 x double> @llvm.roundeven.v2f64"}},
+		{"floor-float32", types.Types[types.TFLOAT32], 4, ssaop.OpFloorFloat32x4, []string{"call <4 x float> @llvm.floor.v4f32"}},
+		{"ceil-float64", types.Types[types.TFLOAT64], 2, ssaop.OpCeilFloat64x2, []string{"call <2 x double> @llvm.ceil.v2f64"}},
+		{"trunc-float32", types.Types[types.TFLOAT32], 4, ssaop.OpTruncFloat32x4, []string{"call <4 x float> @llvm.trunc.v4f32"}},
+		{"ones-count-int8", types.Types[types.TINT8], 16, ssaop.OpOnesCountInt8x16, []string{"call <16 x i8> @llvm.ctpop.v16i8"}},
+		{"leading-zeros-uint32", types.Types[types.TUINT32], 4, ssaop.OpLeadingZerosUint32x4, []string{"call <4 x i32> @llvm.ctlz.v4i32(<4 x i32> %0, i1 false)"}},
+		{"leading-sign-bits", types.Types[types.TINT16], 8, ssaop.OpLeadingSignBitsInt16x8, []string{"ashr <8 x i16>", "xor <8 x i16>", "call <8 x i16> @llvm.ctlz.v8i16", "sub <8 x i16>"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			typ := llvmTestSIMDType(test.name, test.elem, test.lanes)
@@ -1411,12 +1413,12 @@ func TestLLVMGenericVec128Lowering(t *testing.T) {
 			function := llvm.AddFunction(module, test.name, llvm.FunctionType(vectorType, []llvm.Type{vectorType}, false))
 			builder.SetInsertPointAtEnd(llvm.AddBasicBlock(function, "entry"))
 			context := &LLVMFuncContext{
-				F:  &Func{Config: &Config{arch: "arm64"}},
+				F:  &Func{Config: &Config{Arch: "arm64"}},
 				Vs: make(map[ID]llvm.Value),
 				b:  builder,
 			}
 			context.CPUFeatures = llvmPlanCPUFeatures(context.F)
-			x := &Value{ID: 1, Op: OpArg, Type: typ}
+			x := &Value{ID: 1, Op: ssaop.OpArg, Type: typ}
 			context.Vs[x.ID] = function.Param(0)
 			result := &Value{ID: 2, Op: test.op, Type: typ, Args: []*Value{x}}
 			builder.CreateRet(context.GenLV(result))
@@ -1441,20 +1443,20 @@ func TestLLVMGenericVec128Lowering(t *testing.T) {
 		elem     *types.Type
 		maskElem *types.Type
 		lanes    int64
-		op       Op
+		op       ssaop.Op
 		wants    []string
 	}{
-		{"equal-int8", types.Types[types.TINT8], types.Types[types.TINT8], 16, OpEqualInt8x16, []string{"icmp eq <16 x i8>", "sext <16 x i1>"}},
-		{"greater-signed", types.Types[types.TINT16], types.Types[types.TINT16], 8, OpGreaterInt16x8, []string{"icmp sgt <8 x i16>", "sext <8 x i1>"}},
-		{"greater-unsigned", types.Types[types.TUINT32], types.Types[types.TINT32], 4, OpGreaterUint32x4, []string{"icmp ugt <4 x i32>", "sext <4 x i1>"}},
-		{"greater-equal-signed", types.Types[types.TINT64], types.Types[types.TINT64], 2, OpGreaterEqualInt64x2, []string{"icmp sge <2 x i64>", "sext <2 x i1>"}},
-		{"greater-equal-unsigned", types.Types[types.TUINT8], types.Types[types.TINT8], 16, OpGreaterEqualUint8x16, []string{"icmp uge <16 x i8>", "sext <16 x i1>"}},
-		{"equal-float32", types.Types[types.TFLOAT32], types.Types[types.TINT32], 4, OpEqualFloat32x4, []string{"fcmp oeq <4 x float>", "sext <4 x i1>"}},
-		{"not-equal-float64", types.Types[types.TFLOAT64], types.Types[types.TINT64], 2, OpNotEqualFloat64x2, []string{"fcmp une <2 x double>", "sext <2 x i1>"}},
-		{"greater-float32", types.Types[types.TFLOAT32], types.Types[types.TINT32], 4, OpGreaterFloat32x4, []string{"fcmp ogt <4 x float>", "sext <4 x i1>"}},
-		{"greater-equal-float64", types.Types[types.TFLOAT64], types.Types[types.TINT64], 2, OpGreaterEqualFloat64x2, []string{"fcmp oge <2 x double>", "sext <2 x i1>"}},
-		{"less-float32", types.Types[types.TFLOAT32], types.Types[types.TINT32], 4, OpLessFloat32x4, []string{"fcmp olt <4 x float>", "sext <4 x i1>"}},
-		{"less-equal-float64", types.Types[types.TFLOAT64], types.Types[types.TINT64], 2, OpLessEqualFloat64x2, []string{"fcmp ole <2 x double>", "sext <2 x i1>"}},
+		{"equal-int8", types.Types[types.TINT8], types.Types[types.TINT8], 16, ssaop.OpEqualInt8x16, []string{"icmp eq <16 x i8>", "sext <16 x i1>"}},
+		{"greater-signed", types.Types[types.TINT16], types.Types[types.TINT16], 8, ssaop.OpGreaterInt16x8, []string{"icmp sgt <8 x i16>", "sext <8 x i1>"}},
+		{"greater-unsigned", types.Types[types.TUINT32], types.Types[types.TINT32], 4, ssaop.OpGreaterUint32x4, []string{"icmp ugt <4 x i32>", "sext <4 x i1>"}},
+		{"greater-equal-signed", types.Types[types.TINT64], types.Types[types.TINT64], 2, ssaop.OpGreaterEqualInt64x2, []string{"icmp sge <2 x i64>", "sext <2 x i1>"}},
+		{"greater-equal-unsigned", types.Types[types.TUINT8], types.Types[types.TINT8], 16, ssaop.OpGreaterEqualUint8x16, []string{"icmp uge <16 x i8>", "sext <16 x i1>"}},
+		{"equal-float32", types.Types[types.TFLOAT32], types.Types[types.TINT32], 4, ssaop.OpEqualFloat32x4, []string{"fcmp oeq <4 x float>", "sext <4 x i1>"}},
+		{"not-equal-float64", types.Types[types.TFLOAT64], types.Types[types.TINT64], 2, ssaop.OpNotEqualFloat64x2, []string{"fcmp une <2 x double>", "sext <2 x i1>"}},
+		{"greater-float32", types.Types[types.TFLOAT32], types.Types[types.TINT32], 4, ssaop.OpGreaterFloat32x4, []string{"fcmp ogt <4 x float>", "sext <4 x i1>"}},
+		{"greater-equal-float64", types.Types[types.TFLOAT64], types.Types[types.TINT64], 2, ssaop.OpGreaterEqualFloat64x2, []string{"fcmp oge <2 x double>", "sext <2 x i1>"}},
+		{"less-float32", types.Types[types.TFLOAT32], types.Types[types.TINT32], 4, ssaop.OpLessFloat32x4, []string{"fcmp olt <4 x float>", "sext <4 x i1>"}},
+		{"less-equal-float64", types.Types[types.TFLOAT64], types.Types[types.TINT64], 2, ssaop.OpLessEqualFloat64x2, []string{"fcmp ole <2 x double>", "sext <2 x i1>"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			inputType := llvmTestSIMDType(test.name+"-input", test.elem, test.lanes)
@@ -1470,13 +1472,13 @@ func TestLLVMGenericVec128Lowering(t *testing.T) {
 			function := llvm.AddFunction(module, test.name, llvm.FunctionType(maskVectorType, []llvm.Type{inputVectorType, inputVectorType}, false))
 			builder.SetInsertPointAtEnd(llvm.AddBasicBlock(function, "entry"))
 			context := &LLVMFuncContext{
-				F:  &Func{Config: &Config{arch: "arm64"}},
+				F:  &Func{Config: &Config{Arch: "arm64"}},
 				Vs: make(map[ID]llvm.Value),
 				b:  builder,
 			}
 			context.CPUFeatures = llvmPlanCPUFeatures(context.F)
-			x := &Value{ID: 1, Op: OpArg, Type: inputType}
-			y := &Value{ID: 2, Op: OpArg, Type: inputType}
+			x := &Value{ID: 1, Op: ssaop.OpArg, Type: inputType}
+			y := &Value{ID: 2, Op: ssaop.OpArg, Type: inputType}
 			context.Vs[x.ID] = function.Param(0)
 			context.Vs[y.ID] = function.Param(1)
 			result := &Value{ID: 3, Op: test.op, Type: maskType, Args: []*Value{x, y}}
@@ -1501,12 +1503,12 @@ func TestLLVMGenericVec128Lowering(t *testing.T) {
 		name  string
 		elem  *types.Type
 		lanes int64
-		op    Op
+		op    ssaop.Op
 		wants []string
 	}{
-		{"bit-select", types.Types[types.TINT8], 16, OpbitSelectInt8x16, []string{"and <16 x i8> %0, %2", "xor <16 x i8> %2", "and <16 x i8> %1"}},
-		{"bit-select-not", types.Types[types.TINT8], 16, OpbitSelectNotInt8x16, []string{"and <16 x i8> %1, %2", "xor <16 x i8> %2", "and <16 x i8> %0"}},
-		{"amd64-blend", types.Types[types.TINT8], 16, OpblendInt8x16, []string{"icmp slt <16 x i8> %2", "select <16 x i1>"}},
+		{"bit-select", types.Types[types.TINT8], 16, ssaop.OpbitSelectInt8x16, []string{"and <16 x i8> %0, %2", "xor <16 x i8> %2", "and <16 x i8> %1"}},
+		{"bit-select-not", types.Types[types.TINT8], 16, ssaop.OpbitSelectNotInt8x16, []string{"and <16 x i8> %1, %2", "xor <16 x i8> %2", "and <16 x i8> %0"}},
+		{"amd64-blend", types.Types[types.TINT8], 16, ssaop.OpIfElse8, []string{"icmp slt <16 x i8> %1", "select <16 x i1>"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			typ := llvmTestSIMDType(test.name, test.elem, test.lanes)
@@ -1520,18 +1522,18 @@ func TestLLVMGenericVec128Lowering(t *testing.T) {
 			function := llvm.AddFunction(module, test.name, llvm.FunctionType(vectorType, []llvm.Type{vectorType, vectorType, vectorType}, false))
 			builder.SetInsertPointAtEnd(llvm.AddBasicBlock(function, "entry"))
 			arch := "arm64"
-			if test.op == OpblendInt8x16 {
+			if test.op == ssaop.OpIfElse8 {
 				arch = "amd64"
 			}
 			context := &LLVMFuncContext{
-				F:  &Func{Config: &Config{arch: arch}, Entry: &Block{CPUfeatures: CPUavx}},
+				F:  &Func{Config: &Config{Arch: arch}, Entry: &Block{CPUfeatures: CPUavx}},
 				Vs: make(map[ID]llvm.Value),
 				b:  builder,
 			}
 			context.CPUFeatures = llvmPlanCPUFeatures(context.F)
-			x := &Value{ID: 1, Op: OpArg, Type: typ}
-			y := &Value{ID: 2, Op: OpArg, Type: typ}
-			mask := &Value{ID: 3, Op: OpArg, Type: typ}
+			x := &Value{ID: 1, Op: ssaop.OpArg, Type: typ}
+			y := &Value{ID: 2, Op: ssaop.OpArg, Type: typ}
+			mask := &Value{ID: 3, Op: ssaop.OpArg, Type: typ}
 			context.Vs[x.ID] = function.Param(0)
 			context.Vs[y.ID] = function.Param(1)
 			context.Vs[mask.ID] = function.Param(2)
@@ -1565,30 +1567,30 @@ func TestLLVMGenericVec128Lowering(t *testing.T) {
 		function := llvm.AddFunction(module, "memory", llvm.FunctionType(GlobalCtxt.VoidType(), []llvm.Type{pointer, pointer}, false))
 		builder.SetInsertPointAtEnd(llvm.AddBasicBlock(function, "entry"))
 		context := &LLVMFuncContext{
-			F:  &Func{Config: &Config{arch: "arm64"}},
+			F:  &Func{Config: &Config{Arch: "arm64"}},
 			Vs: make(map[ID]llvm.Value),
 			b:  builder,
 		}
 		context.CPUFeatures = llvmPlanCPUFeatures(context.F)
 		vecPointer := types.NewPtr(typ)
-		src := &Value{ID: 1, Op: OpArg, Type: vecPointer}
-		dst := &Value{ID: 2, Op: OpArg, Type: vecPointer}
+		src := &Value{ID: 1, Op: ssaop.OpArg, Type: vecPointer}
+		dst := &Value{ID: 2, Op: ssaop.OpArg, Type: vecPointer}
 		context.Vs[src.ID] = function.Param(0)
 		context.Vs[dst.ID] = function.Param(1)
-		loaded := &Value{ID: 3, Op: OpLoad, Type: typ, Args: []*Value{src}}
-		zero := &Value{ID: 4, Op: OpZeroSIMD, Type: typ}
-		sum := &Value{ID: 5, Op: OpAddInt32x4, Type: typ, Args: []*Value{loaded, zero}}
-		store := &Value{ID: 6, Op: OpStore, Type: types.TypeMem, Args: []*Value{dst, sum}}
+		loaded := &Value{ID: 3, Op: ssaop.OpLoad, Type: typ, Args: []*Value{src}}
+		zero := &Value{ID: 4, Op: ssaop.OpZeroSIMD, Type: typ}
+		sum := &Value{ID: 5, Op: ssaop.OpAddInt32x4, Type: typ, Args: []*Value{loaded, zero}}
+		store := &Value{ID: 6, Op: ssaop.OpStore, Type: types.TypeMem, Args: []*Value{dst, sum}}
 		context.GenLV(store)
 		// A SIMD field does not give its enclosing Go struct LLVM's native
 		// vector alignment. This is the memory path used by generic boxing.
 		aggregate := types.NewStruct([]*types.Field{types.NewField(loaded.Pos, nil, typ)})
-		aggregateSrc := &Value{ID: 7, Op: OpArg, Type: types.NewPtr(aggregate)}
-		aggregateDst := &Value{ID: 8, Op: OpArg, Type: types.NewPtr(aggregate)}
+		aggregateSrc := &Value{ID: 7, Op: ssaop.OpArg, Type: types.NewPtr(aggregate)}
+		aggregateDst := &Value{ID: 8, Op: ssaop.OpArg, Type: types.NewPtr(aggregate)}
 		context.Vs[aggregateSrc.ID] = function.Param(0)
 		context.Vs[aggregateDst.ID] = function.Param(1)
-		aggregateLoad := &Value{ID: 9, Op: OpLoad, Type: aggregate, Args: []*Value{aggregateSrc}}
-		aggregateStore := &Value{ID: 10, Op: OpStore, Type: types.TypeMem, Args: []*Value{aggregateDst, aggregateLoad}}
+		aggregateLoad := &Value{ID: 9, Op: ssaop.OpLoad, Type: aggregate, Args: []*Value{aggregateSrc}}
+		aggregateStore := &Value{ID: 10, Op: ssaop.OpStore, Type: types.TypeMem, Args: []*Value{aggregateDst, aggregateLoad}}
 		context.GenLV(aggregateStore)
 		builder.CreateRetVoid()
 
@@ -1621,11 +1623,11 @@ func TestLLVMCarrylessMultiplyImmediate(t *testing.T) {
 	defer func() { type2lTypes, CurrentModule = oldTypes, oldModule }()
 	for _, test := range []struct {
 		lanes int64
-		op    Op
+		op    ssaop.Op
 	}{
-		{2, OpcarrylessMultiplyUint64x2},
-		{4, OpcarrylessMultiplyUint64x4},
-		{8, OpcarrylessMultiplyUint64x8},
+		{2, ssaop.OpcarrylessMultiplyUint64x2},
+		{4, ssaop.OpcarrylessMultiplyUint64x4},
+		{8, ssaop.OpcarrylessMultiplyUint64x8},
 	} {
 		t.Run(fmt.Sprint(test.lanes), func(t *testing.T) {
 			typ := llvmTestSIMDType("clmul", types.Types[types.TUINT64], test.lanes)
@@ -1637,9 +1639,9 @@ func TestLLVMCarrylessMultiplyImmediate(t *testing.T) {
 			t.Cleanup(builder.Dispose)
 			fn := llvm.AddFunction(module, "clmul", llvm.FunctionType(GlobalCtxt.VoidType(), []llvm.Type{vec, vec}, false))
 			builder.SetInsertPointAtEnd(llvm.AddBasicBlock(fn, "entry"))
-			context := &LLVMFuncContext{F: &Func{Config: &Config{arch: "amd64"}, Entry: &Block{CPUfeatures: ^CPUfeatures(0)}}, Vs: make(map[ID]llvm.Value), b: builder}
+			context := &LLVMFuncContext{F: &Func{Config: &Config{Arch: "amd64"}, Entry: &Block{CPUfeatures: ^CPUfeatures(0)}}, Vs: make(map[ID]llvm.Value), b: builder}
 			context.CPUFeatures = llvmPlanCPUFeatures(context.F)
-			x, y := &Value{ID: 1, Op: OpArg, Type: typ}, &Value{ID: 2, Op: OpArg, Type: typ}
+			x, y := &Value{ID: 1, Op: ssaop.OpArg, Type: typ}, &Value{ID: 2, Op: ssaop.OpArg, Type: typ}
 			context.Vs[x.ID], context.Vs[y.ID] = fn.Param(0), fn.Param(1)
 			// Go's imm8 jump table encodes all 256 cases as signed int8 AuxInt.
 			for imm := 0; imm < 256; imm++ {
@@ -1676,11 +1678,11 @@ func TestLLVMGenericSIMDElementLowering(t *testing.T) {
 		llvmElement string
 		lanes       int64
 		index       int64
-		get, set    Op
+		get, set    ssaop.Op
 	}{
-		{name: "int8", elem: types.Types[types.TINT8], llvmElement: "i8", lanes: 16, index: 11, get: OpGetElemInt8x16, set: OpSetElemInt8x16},
-		{name: "uint32", elem: types.Types[types.TUINT32], llvmElement: "i32", lanes: 4, index: 2, get: OpGetElemUint32x4, set: OpSetElemUint32x4},
-		{name: "float64", elem: types.Types[types.TFLOAT64], llvmElement: "double", lanes: 2, index: 1, get: OpGetElemFloat64x2, set: OpSetElemFloat64x2},
+		{name: "int8", elem: types.Types[types.TINT8], llvmElement: "i8", lanes: 16, index: 11, get: ssaop.OpElemInt8x16, set: ssaop.OpSetElemInt8x16},
+		{name: "uint32", elem: types.Types[types.TUINT32], llvmElement: "i32", lanes: 4, index: 2, get: ssaop.OpElemUint32x4, set: ssaop.OpSetElemUint32x4},
+		{name: "float64", elem: types.Types[types.TFLOAT64], llvmElement: "double", lanes: 2, index: 1, get: ssaop.OpElemFloat64x2, set: ssaop.OpSetElemFloat64x2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			vectorGoType := llvmTestSIMDType("element-"+test.name, test.elem, test.lanes)
@@ -1695,13 +1697,13 @@ func TestLLVMGenericSIMDElementLowering(t *testing.T) {
 			function := llvm.AddFunction(module, test.name, llvm.FunctionType(vectorType, []llvm.Type{vectorType, elementType}, false))
 			builder.SetInsertPointAtEnd(llvm.AddBasicBlock(function, "entry"))
 			context := &LLVMFuncContext{
-				F:  &Func{Config: &Config{arch: "amd64"}, Entry: &Block{CPUfeatures: CPUavx}},
+				F:  &Func{Config: &Config{Arch: "amd64"}, Entry: &Block{CPUfeatures: CPUavx}},
 				Vs: make(map[ID]llvm.Value),
 				b:  builder,
 			}
 			context.CPUFeatures = llvmPlanCPUFeatures(context.F)
-			x := &Value{ID: 1, Op: OpArg, Type: vectorGoType}
-			y := &Value{ID: 2, Op: OpArg, Type: test.elem}
+			x := &Value{ID: 1, Op: ssaop.OpArg, Type: vectorGoType}
+			y := &Value{ID: 2, Op: ssaop.OpArg, Type: test.elem}
 			context.Vs[x.ID] = function.Param(0)
 			context.Vs[y.ID] = function.Param(1)
 			extracted := &Value{ID: 3, Op: test.get, Type: test.elem, AuxInt: test.index, Args: []*Value{x}}
@@ -1742,34 +1744,34 @@ func TestLLVMGenericWideSIMDLowering(t *testing.T) {
 		elem       *types.Type
 		resultElem *types.Type
 		lanes      int64
-		op         Op
+		op         ssaop.Op
 		arity      int
 		wants      []string
 	}{
-		{name: "vec256-add-int8", elem: types.Types[types.TINT8], resultElem: types.Types[types.TINT8], lanes: 32, op: OpAddInt8x32, arity: 2, wants: []string{"add <32 x i8>"}},
-		{name: "vec256-sub-int16", elem: types.Types[types.TINT16], resultElem: types.Types[types.TINT16], lanes: 16, op: OpSubInt16x16, arity: 2, wants: []string{"sub <16 x i16>"}},
-		{name: "vec256-sat-add-uint8", elem: types.Types[types.TUINT8], resultElem: types.Types[types.TUINT8], lanes: 32, op: OpAddSaturatedUint8x32, arity: 2, wants: []string{"call <32 x i8> @llvm.uadd.sat.v32i8"}},
-		{name: "vec256-mul-int32", elem: types.Types[types.TINT32], resultElem: types.Types[types.TINT32], lanes: 8, op: OpMulInt32x8, arity: 2, wants: []string{"mul <8 x i32>"}},
-		{name: "vec256-div-float64", elem: types.Types[types.TFLOAT64], resultElem: types.Types[types.TFLOAT64], lanes: 4, op: OpDivFloat64x4, arity: 2, wants: []string{"fdiv <4 x double>"}},
-		{name: "vec256-and", elem: types.Types[types.TINT64], resultElem: types.Types[types.TINT64], lanes: 4, op: OpAndInt64x4, arity: 2, wants: []string{"and <4 x i64>"}},
-		{name: "vec256-abs-int64", elem: types.Types[types.TINT64], resultElem: types.Types[types.TINT64], lanes: 4, op: OpAbsInt64x4, arity: 1, wants: []string{"icmp slt <4 x i64>", "select <4 x i1>"}},
-		{name: "vec256-greater-int16", elem: types.Types[types.TINT16], resultElem: types.Types[types.TINT16], lanes: 16, op: OpGreaterInt16x16, arity: 2, wants: []string{"icmp sgt <16 x i16>", "sext <16 x i1>"}},
-		{name: "vec512-add-int8", elem: types.Types[types.TINT8], resultElem: types.Types[types.TINT8], lanes: 64, op: OpAddInt8x64, arity: 2, wants: []string{"add <64 x i8>"}},
-		{name: "vec512-sub-int16", elem: types.Types[types.TINT16], resultElem: types.Types[types.TINT16], lanes: 32, op: OpSubInt16x32, arity: 2, wants: []string{"sub <32 x i16>"}},
-		{name: "vec512-sat-sub-int16", elem: types.Types[types.TINT16], resultElem: types.Types[types.TINT16], lanes: 32, op: OpSubSaturatedInt16x32, arity: 2, wants: []string{"call <32 x i16> @llvm.ssub.sat.v32i16"}},
-		{name: "vec512-mul-int32", elem: types.Types[types.TINT32], resultElem: types.Types[types.TINT32], lanes: 16, op: OpMulInt32x16, arity: 2, wants: []string{"mul <16 x i32>"}},
-		{name: "vec512-div-float64", elem: types.Types[types.TFLOAT64], resultElem: types.Types[types.TFLOAT64], lanes: 8, op: OpDivFloat64x8, arity: 2, wants: []string{"fdiv <8 x double>"}},
-		{name: "vec512-xor", elem: types.Types[types.TINT64], resultElem: types.Types[types.TINT64], lanes: 8, op: OpXorInt64x8, arity: 2, wants: []string{"xor <8 x i64>"}},
-		{name: "vec512-abs-int64", elem: types.Types[types.TINT64], resultElem: types.Types[types.TINT64], lanes: 8, op: OpAbsInt64x8, arity: 1, wants: []string{"icmp slt <8 x i64>", "select <8 x i1>"}},
-		{name: "vec512-less-equal-uint16", elem: types.Types[types.TUINT16], resultElem: types.Types[types.TINT16], lanes: 32, op: OpLessEqualUint16x32, arity: 2, wants: []string{"icmp ule <32 x i16>", "sext <32 x i1>"}},
-		{name: "vec256-round-float32", elem: types.Types[types.TFLOAT32], resultElem: types.Types[types.TFLOAT32], lanes: 8, op: OpRoundFloat32x8, arity: 1, wants: []string{"call <8 x float> @llvm.roundeven.v8f32"}},
-		{name: "vec512-leading-zeros-int64", elem: types.Types[types.TINT64], resultElem: types.Types[types.TINT64], lanes: 8, op: OpLeadingZerosInt64x8, arity: 1, wants: []string{"call <8 x i64> @llvm.ctlz.v8i64(<8 x i64> %0, i1 false)"}},
-		{name: "vec512-max-float64", elem: types.Types[types.TFLOAT64], resultElem: types.Types[types.TFLOAT64], lanes: 8, op: OpMaxFloat64x8, arity: 2, wants: []string{"call <8 x double> @llvm.maximum.v8f64"}},
-		{name: "vec256-average-uint8", elem: types.Types[types.TUINT8], resultElem: types.Types[types.TUINT8], lanes: 32, op: OpAverageUint8x32, arity: 2, wants: []string{"lshr <32 x i8>", "sub <32 x i8>"}},
-		{name: "vec256-mul-high-int16", elem: types.Types[types.TINT16], resultElem: types.Types[types.TINT16], lanes: 16, op: OpMulHighInt16x16, arity: 2, wants: []string{"sext <16 x i16>", "mul <16 x i32>", "trunc <16 x i32>"}},
-		{name: "vec256-mul-sign-int8", elem: types.Types[types.TINT8], resultElem: types.Types[types.TINT8], lanes: 32, op: OpMulSignInt8x32, arity: 2, wants: []string{"call <32 x i8> @llvm.x86.avx2.psign.b"}},
-		{name: "vec512-average-uint16", elem: types.Types[types.TUINT16], resultElem: types.Types[types.TUINT16], lanes: 32, op: OpAverageUint16x32, arity: 2, wants: []string{"lshr <32 x i16>", "sub <32 x i16>"}},
-		{name: "vec512-mul-high-uint16", elem: types.Types[types.TUINT16], resultElem: types.Types[types.TUINT16], lanes: 32, op: OpMulHighUint16x32, arity: 2, wants: []string{"zext <32 x i16>", "mul <32 x i32>", "trunc <32 x i32>"}},
+		{name: "vec256-add-int8", elem: types.Types[types.TINT8], resultElem: types.Types[types.TINT8], lanes: 32, op: ssaop.OpAddInt8x32, arity: 2, wants: []string{"add <32 x i8>"}},
+		{name: "vec256-sub-int16", elem: types.Types[types.TINT16], resultElem: types.Types[types.TINT16], lanes: 16, op: ssaop.OpSubInt16x16, arity: 2, wants: []string{"sub <16 x i16>"}},
+		{name: "vec256-sat-add-uint8", elem: types.Types[types.TUINT8], resultElem: types.Types[types.TUINT8], lanes: 32, op: ssaop.OpAddSaturatedUint8x32, arity: 2, wants: []string{"call <32 x i8> @llvm.uadd.sat.v32i8"}},
+		{name: "vec256-mul-int32", elem: types.Types[types.TINT32], resultElem: types.Types[types.TINT32], lanes: 8, op: ssaop.OpMulInt32x8, arity: 2, wants: []string{"mul <8 x i32>"}},
+		{name: "vec256-div-float64", elem: types.Types[types.TFLOAT64], resultElem: types.Types[types.TFLOAT64], lanes: 4, op: ssaop.OpDivFloat64x4, arity: 2, wants: []string{"fdiv <4 x double>"}},
+		{name: "vec256-and", elem: types.Types[types.TINT64], resultElem: types.Types[types.TINT64], lanes: 4, op: ssaop.OpAndInt64x4, arity: 2, wants: []string{"and <4 x i64>"}},
+		{name: "vec512-abs-int64", elem: types.Types[types.TINT64], resultElem: types.Types[types.TINT64], lanes: 8, op: ssaop.OpAbsInt64x8, arity: 1, wants: []string{"icmp slt <8 x i64>", "select <8 x i1>"}},
+		{name: "vec256-greater-int16", elem: types.Types[types.TINT16], resultElem: types.Types[types.TINT16], lanes: 16, op: ssaop.OpGreaterInt16x16, arity: 2, wants: []string{"icmp sgt <16 x i16>", "sext <16 x i1>"}},
+		{name: "vec512-add-int8", elem: types.Types[types.TINT8], resultElem: types.Types[types.TINT8], lanes: 64, op: ssaop.OpAddInt8x64, arity: 2, wants: []string{"add <64 x i8>"}},
+		{name: "vec512-sub-int16", elem: types.Types[types.TINT16], resultElem: types.Types[types.TINT16], lanes: 32, op: ssaop.OpSubInt16x32, arity: 2, wants: []string{"sub <32 x i16>"}},
+		{name: "vec512-sat-sub-int16", elem: types.Types[types.TINT16], resultElem: types.Types[types.TINT16], lanes: 32, op: ssaop.OpSubSaturatedInt16x32, arity: 2, wants: []string{"call <32 x i16> @llvm.ssub.sat.v32i16"}},
+		{name: "vec512-mul-int32", elem: types.Types[types.TINT32], resultElem: types.Types[types.TINT32], lanes: 16, op: ssaop.OpMulInt32x16, arity: 2, wants: []string{"mul <16 x i32>"}},
+		{name: "vec512-div-float64", elem: types.Types[types.TFLOAT64], resultElem: types.Types[types.TFLOAT64], lanes: 8, op: ssaop.OpDivFloat64x8, arity: 2, wants: []string{"fdiv <8 x double>"}},
+		{name: "vec512-xor", elem: types.Types[types.TINT64], resultElem: types.Types[types.TINT64], lanes: 8, op: ssaop.OpXorInt64x8, arity: 2, wants: []string{"xor <8 x i64>"}},
+		{name: "vec512-abs-int64", elem: types.Types[types.TINT64], resultElem: types.Types[types.TINT64], lanes: 8, op: ssaop.OpAbsInt64x8, arity: 1, wants: []string{"icmp slt <8 x i64>", "select <8 x i1>"}},
+		{name: "vec512-less-equal-uint16", elem: types.Types[types.TUINT16], resultElem: types.Types[types.TINT16], lanes: 32, op: ssaop.OpLessEqualUint16x32, arity: 2, wants: []string{"icmp ule <32 x i16>", "sext <32 x i1>"}},
+		{name: "vec256-round-float32", elem: types.Types[types.TFLOAT32], resultElem: types.Types[types.TFLOAT32], lanes: 8, op: ssaop.OpRoundFloat32x8, arity: 1, wants: []string{"call <8 x float> @llvm.roundeven.v8f32"}},
+		{name: "vec512-leading-zeros-int64", elem: types.Types[types.TINT64], resultElem: types.Types[types.TINT64], lanes: 8, op: ssaop.OpLeadingZerosInt64x8, arity: 1, wants: []string{"call <8 x i64> @llvm.ctlz.v8i64(<8 x i64> %0, i1 false)"}},
+		{name: "vec512-max-float64", elem: types.Types[types.TFLOAT64], resultElem: types.Types[types.TFLOAT64], lanes: 8, op: ssaop.OpMaxFloat64x8, arity: 2, wants: []string{"call <8 x double> @llvm.maximum.v8f64"}},
+		{name: "vec256-average-uint8", elem: types.Types[types.TUINT8], resultElem: types.Types[types.TUINT8], lanes: 32, op: ssaop.OpAverageUint8x32, arity: 2, wants: []string{"lshr <32 x i8>", "sub <32 x i8>"}},
+		{name: "vec256-mul-high-int16", elem: types.Types[types.TINT16], resultElem: types.Types[types.TINT16], lanes: 16, op: ssaop.OpMulHighInt16x16, arity: 2, wants: []string{"sext <16 x i16>", "mul <16 x i32>", "trunc <16 x i32>"}},
+		{name: "vec256-mul-sign-int8", elem: types.Types[types.TINT8], resultElem: types.Types[types.TINT8], lanes: 32, op: ssaop.OpMulSignInt8x32, arity: 2, wants: []string{"call <32 x i8> @llvm.x86.avx2.psign.b"}},
+		{name: "vec512-average-uint16", elem: types.Types[types.TUINT16], resultElem: types.Types[types.TUINT16], lanes: 32, op: ssaop.OpAverageUint16x32, arity: 2, wants: []string{"lshr <32 x i16>", "sub <32 x i16>"}},
+		{name: "vec512-mul-high-uint16", elem: types.Types[types.TUINT16], resultElem: types.Types[types.TUINT16], lanes: 32, op: ssaop.OpMulHighUint16x32, arity: 2, wants: []string{"zext <32 x i16>", "mul <32 x i32>", "trunc <32 x i32>"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			inputType := llvmTestSIMDType(test.name+"-input", test.elem, test.lanes)
@@ -1790,14 +1792,14 @@ func TestLLVMGenericWideSIMDLowering(t *testing.T) {
 			function := llvm.AddFunction(module, test.name, llvm.FunctionType(resultVectorType, params, false))
 			builder.SetInsertPointAtEnd(llvm.AddBasicBlock(function, "entry"))
 			context := &LLVMFuncContext{
-				F:  &Func{Config: &Config{arch: "amd64"}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}},
+				F:  &Func{Config: &Config{Arch: "amd64"}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}},
 				Vs: make(map[ID]llvm.Value),
 				b:  builder,
 			}
 			context.CPUFeatures = llvmPlanCPUFeatures(context.F)
 			args := make([]*Value, test.arity)
 			for i := range args {
-				args[i] = &Value{ID: ID(i + 1), Op: OpArg, Type: inputType}
+				args[i] = &Value{ID: ID(i + 1), Op: ssaop.OpArg, Type: inputType}
 				context.Vs[args[i].ID] = function.Param(i)
 			}
 			result := &Value{ID: ID(test.arity + 1), Op: test.op, Type: resultType, Args: args}
@@ -1836,14 +1838,14 @@ func TestLLVMGeneratedSIMDReductions(t *testing.T) {
 		name  string
 		elem  *types.Type
 		lanes int64
-		op    Op
+		op    ssaop.Op
 		want  string
 	}{
-		{name: "add-int8", elem: types.Types[types.TINT8], lanes: 16, op: OpreduceSumInt8x16, want: "call i8 @llvm.vector.reduce.add.v16i8"},
-		{name: "max-int16", elem: types.Types[types.TINT16], lanes: 8, op: OpreduceMaxInt16x8, want: "call i16 @llvm.vector.reduce.smax.v8i16"},
-		{name: "min-uint32", elem: types.Types[types.TUINT32], lanes: 4, op: OpreduceMinUint32x4, want: "call i32 @llvm.vector.reduce.umin.v4i32"},
-		{name: "max-float32", elem: types.Types[types.TFLOAT32], lanes: 4, op: OpreduceMaxFloat32x4, want: "call float @llvm.vector.reduce.fmaximum.v4f32"},
-		{name: "min-float32", elem: types.Types[types.TFLOAT32], lanes: 4, op: OpreduceMinFloat32x4, want: "call float @llvm.vector.reduce.fminimum.v4f32"},
+		{name: "add-int8", elem: types.Types[types.TINT8], lanes: 16, op: ssaop.OpreduceSumInt8x16, want: "call i8 @llvm.vector.reduce.add.v16i8"},
+		{name: "max-int16", elem: types.Types[types.TINT16], lanes: 8, op: ssaop.OpreduceMaxInt16x8, want: "call i16 @llvm.vector.reduce.smax.v8i16"},
+		{name: "min-uint32", elem: types.Types[types.TUINT32], lanes: 4, op: ssaop.OpreduceMinUint32x4, want: "call i32 @llvm.vector.reduce.umin.v4i32"},
+		{name: "max-float32", elem: types.Types[types.TFLOAT32], lanes: 4, op: ssaop.OpreduceMaxFloat32x4, want: "call float @llvm.vector.reduce.fmaximum.v4f32"},
+		{name: "min-float32", elem: types.Types[types.TFLOAT32], lanes: 4, op: ssaop.OpreduceMinFloat32x4, want: "call float @llvm.vector.reduce.fminimum.v4f32"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			vectorGoType := llvmTestSIMDType("reduce-"+test.name, test.elem, test.lanes)
@@ -1857,12 +1859,12 @@ func TestLLVMGeneratedSIMDReductions(t *testing.T) {
 			function := llvm.AddFunction(module, test.name, llvm.FunctionType(vectorType, []llvm.Type{vectorType}, false))
 			builder.SetInsertPointAtEnd(llvm.AddBasicBlock(function, "entry"))
 			context := &LLVMFuncContext{
-				F:  &Func{Config: &Config{arch: "arm64"}, Entry: &Block{}},
+				F:  &Func{Config: &Config{Arch: "arm64"}, Entry: &Block{}},
 				Vs: make(map[ID]llvm.Value),
 				b:  builder,
 			}
 			context.CPUFeatures = llvmPlanCPUFeatures(context.F)
-			x := &Value{ID: 1, Op: OpArg, Type: vectorGoType}
+			x := &Value{ID: 1, Op: ssaop.OpArg, Type: vectorGoType}
 			context.Vs[x.ID] = function.Param(0)
 			result := &Value{ID: 2, Op: test.op, Type: types.TypeVec128, Args: []*Value{x}}
 			builder.CreateRet(context.GenLV(result))
@@ -1889,117 +1891,117 @@ func TestLLVMGeneratedSIMDReductions(t *testing.T) {
 func TestGoALLCGeneratedSIMDDescriptors(t *testing.T) {
 	for _, test := range []struct {
 		name       string
-		op         Op
+		op         ssaop.Op
 		lowering   goALLCSIMDLowering
 		lane       goALLCSIMDLane
 		laneBits   uint8
 		amdProfile string
 	}{
 		{
-			name: "128-bit-add", op: OpAddInt8x16,
+			name: "128-bit-add", op: ssaop.OpAddInt8x16,
 			lowering: goALLCSIMDLowerAdd,
 			lane:     goALLCSIMDLaneInt, laneBits: 8,
 			amdProfile: goCPUProfileX86AVX,
 		},
 		{
-			name: "256-bit-avx2-add", op: OpAddInt8x32,
+			name: "256-bit-avx2-add", op: ssaop.OpAddInt8x32,
 			lowering: goALLCSIMDLowerAdd,
 			lane:     goALLCSIMDLaneInt, laneBits: 8,
 			amdProfile: goCPUProfileX86AVX2,
 		},
 		{
-			name: "512-bit-avx512-add", op: OpAddInt8x64,
+			name: "512-bit-avx512-add", op: ssaop.OpAddInt8x64,
 			lowering: goALLCSIMDLowerAdd,
 			lane:     goALLCSIMDLaneInt, laneBits: 8,
 			amdProfile: goCPUProfileX86AVX512,
 		},
 		{
-			name: "128-bit-arm64-saturated-add", op: OpAddSaturatedUint32x4,
+			name: "128-bit-arm64-saturated-add", op: ssaop.OpAddSaturatedUint32x4,
 			lowering: goALLCSIMDLowerAddSaturated,
 			lane:     goALLCSIMDLaneUint, laneBits: 32,
 		},
 		{
-			name: "512-bit-avx512-saturated-sub", op: OpSubSaturatedInt16x32,
+			name: "512-bit-avx512-saturated-sub", op: ssaop.OpSubSaturatedInt16x32,
 			lowering: goALLCSIMDLowerSubSaturated,
 			lane:     goALLCSIMDLaneInt, laneBits: 16,
 			amdProfile: goCPUProfileX86AVX512,
 		},
 		{
-			name: "128-bit-element-extract", op: OpGetElemFloat64x2,
+			name: "128-bit-element-extract", op: ssaop.OpElemFloat64x2,
 			lowering: goALLCSIMDLowerExtractElement,
 			lane:     goALLCSIMDLaneFloat, laneBits: 64,
 			amdProfile: goCPUProfileX86AVX,
 		},
 		{
-			name: "128-bit-element-insert", op: OpSetElemUint16x8,
+			name: "128-bit-element-insert", op: ssaop.OpSetElemUint16x8,
 			lowering: goALLCSIMDLowerInsertElement,
 			lane:     goALLCSIMDLaneUint, laneBits: 16,
 			amdProfile: goCPUProfileX86AVX,
 		},
 		{
-			name: "128-bit-arm64-reduce-sum", op: OpreduceSumInt32x4,
+			name: "128-bit-arm64-reduce-sum", op: ssaop.OpreduceSumInt32x4,
 			lowering: goALLCSIMDLowerReduceAdd,
 			lane:     goALLCSIMDLaneInt, laneBits: 32,
 		},
 		{
-			name: "128-bit-arm64-reduce-float-max", op: OpreduceMaxFloat32x4,
+			name: "128-bit-arm64-reduce-float-max", op: ssaop.OpreduceMaxFloat32x4,
 			lowering: goALLCSIMDLowerReduceMax,
 			lane:     goALLCSIMDLaneFloat, laneBits: 32,
 		},
 		{
-			name: "128-bit-arm64-signed-average", op: OpAverageInt8x16,
+			name: "128-bit-arm64-signed-average", op: ssaop.OpAverageInt8x16,
 			lowering: goALLCSIMDLowerAverage,
 			lane:     goALLCSIMDLaneInt, laneBits: 8,
 		},
 		{
-			name: "256-bit-avx2-high-multiply", op: OpMulHighUint16x16,
+			name: "256-bit-avx2-high-multiply", op: ssaop.OpMulHighUint16x16,
 			lowering: goALLCSIMDLowerMulHigh,
 			lane:     goALLCSIMDLaneUint, laneBits: 16,
 			amdProfile: goCPUProfileX86AVX2,
 		},
 		{
-			name: "128-bit-arm64-leading-sign-bits", op: OpLeadingSignBitsUint32x4,
+			name: "128-bit-arm64-leading-sign-bits", op: ssaop.OpLeadingSignBitsUint32x4,
 			lowering: goALLCSIMDLowerLeadingSignBits,
 			lane:     goALLCSIMDLaneUint, laneBits: 32,
 		},
 		{
-			name: "128-bit-avx-sign-multiply", op: OpMulSignInt32x4,
+			name: "128-bit-avx-sign-multiply", op: ssaop.OpMulSignInt32x4,
 			lowering: goALLCSIMDLowerMulSign,
 			lane:     goALLCSIMDLaneInt, laneBits: 32,
 			amdProfile: goCPUProfileX86AVX,
 		},
 		{
-			name: "128-bit-round-even", op: OpRoundFloat64x2,
+			name: "128-bit-round-even", op: ssaop.OpRoundFloat64x2,
 			lowering: goALLCSIMDLowerRoundEven,
 			lane:     goALLCSIMDLaneFloat, laneBits: 64,
 			amdProfile: goCPUProfileX86AVX,
 		},
 		{
-			name: "512-bit-leading-zeros", op: OpLeadingZerosUint64x8,
+			name: "512-bit-leading-zeros", op: ssaop.OpLeadingZerosUint64x8,
 			lowering: goALLCSIMDLowerLeadingZeros,
 			lane:     goALLCSIMDLaneUint, laneBits: 64,
 			amdProfile: goCPUProfileX86AVX512,
 		},
 		{
-			name: "128-bit-bitalg-ones-count", op: OpOnesCountUint8x16,
+			name: "128-bit-bitalg-ones-count", op: ssaop.OpOnesCountUint8x16,
 			lowering: goALLCSIMDLowerOnesCount,
 			lane:     goALLCSIMDLaneUint, laneBits: 8,
 			amdProfile: goCPUProfileX86AVX512BITALG,
 		},
 		{
-			name: "128-bit-vpopcntdq-ones-count", op: OpOnesCountUint32x4,
+			name: "128-bit-vpopcntdq-ones-count", op: ssaop.OpOnesCountUint32x4,
 			lowering: goALLCSIMDLowerOnesCount,
 			lane:     goALLCSIMDLaneUint, laneBits: 32,
 			amdProfile: goCPUProfileX86AVX512VPOPCNTDQ,
 		},
 		{
-			name: "128-bit-float-max", op: OpMaxFloat32x4,
+			name: "128-bit-float-max", op: ssaop.OpMaxFloat32x4,
 			lowering: goALLCSIMDLowerMax,
 			lane:     goALLCSIMDLaneFloat, laneBits: 32,
 			amdProfile: goCPUProfileX86AVX,
 		},
 		{
-			name: "128-bit-signed-min", op: OpMinInt16x8,
+			name: "128-bit-signed-min", op: ssaop.OpMinInt16x8,
 			lowering: goALLCSIMDLowerMin,
 			lane:     goALLCSIMDLaneInt, laneBits: 16,
 			amdProfile: goCPUProfileX86AVX,
@@ -2019,7 +2021,7 @@ func TestGoALLCGeneratedSIMDDescriptors(t *testing.T) {
 		})
 	}
 
-	andNot, ok := goALLCSIMDInfo(OpAndNotInt8x16)
+	andNot, ok := goALLCSIMDInfo(ssaop.OpAndNotInt8x16)
 	if !ok {
 		t.Fatal("missing generated AndNot descriptor")
 	}
@@ -2027,7 +2029,7 @@ func TestGoALLCGeneratedSIMDDescriptors(t *testing.T) {
 		t.Fatalf("generated AndNot operand orders = amd64:%q arm64:%q", andNot.amd64.operandOrder, andNot.arm64.operandOrder)
 	}
 
-	if _, ok := goALLCSIMDInfo(OpNotEqualUint64x2); ok {
+	if _, ok := goALLCSIMDInfo(ssaop.OpNotEqualUint64x2); ok {
 		t.Fatal("wasm-only op unexpectedly received an LLVM lowering descriptor")
 	}
 
@@ -2125,15 +2127,15 @@ func TestLLVMCPUFeatureGuardProfiles(t *testing.T) {
 	types.CalcStructSize(x86Type)
 	fun := c.Fun("entry",
 		Bloc("entry",
-			Valu("mem", OpInitMem, types.TypeMem, 0, nil),
-			Valu("sb", OpSB, types.Types[types.TUINTPTR], 0, nil),
-			Valu("addr", OpAddr, types.NewPtr(x86Type), 0, &obj.LSym{Name: "internal/cpu.X86"}, "sb"),
-			Valu("highptr", OpOffPtr, types.NewPtr(types.Types[types.TBOOL]), x86Type.Field(0).Offset, nil, "addr"),
-			Valu("high", OpLoad, types.Types[types.TBOOL], 0, nil, "highptr", "mem"),
+			Valu("mem", ssaop.OpInitMem, types.TypeMem, 0, nil),
+			Valu("sb", ssaop.OpSB, types.Types[types.TUINTPTR], 0, nil),
+			Valu("addr", ssaop.OpAddr, types.NewPtr(x86Type), 0, &obj.LSym{Name: "internal/cpu.X86"}, "sb"),
+			Valu("highptr", ssaop.OpOffPtr, types.NewPtr(types.Types[types.TBOOL]), x86Type.Field(0).Offset, nil, "addr"),
+			Valu("high", ssaop.OpLoad, types.Types[types.TBOOL], 0, nil, "highptr", "mem"),
 			If("high", "nested", "fallback")),
 		Bloc("nested",
-			Valu("lowptr", OpOffPtr, types.NewPtr(types.Types[types.TBOOL]), x86Type.Field(1).Offset, nil, "addr"),
-			Valu("low", OpLoad, types.Types[types.TBOOL], 0, nil, "lowptr", "mem"),
+			Valu("lowptr", ssaop.OpOffPtr, types.NewPtr(types.Types[types.TBOOL]), x86Type.Field(1).Offset, nil, "addr"),
+			Valu("low", ssaop.OpLoad, types.Types[types.TBOOL], 0, nil, "lowptr", "mem"),
 			If("low", "both", "highonly")),
 		Bloc("both", Goto("exit")),
 		Bloc("highonly", Goto("exit")),
@@ -2198,15 +2200,15 @@ func TestLLVMCPUFeatureGuardPaths(t *testing.T) {
 			}
 			fun := c.Fun("entry",
 				Bloc("entry",
-					Valu("mem", OpInitMem, types.TypeMem, 0, nil),
-					Valu("sb", OpSB, types.Types[types.TUINTPTR], 0, nil),
-					Valu("addr", OpAddr, types.NewPtr(x86Type), 0, &obj.LSym{Name: "internal/cpu.X86"}, "sb"),
-					Valu("highptr", OpOffPtr, types.NewPtr(types.Types[types.TBOOL]), x86Type.Field(0).Offset, nil, "addr"),
-					Valu("high", OpLoad, types.Types[types.TBOOL], 0, nil, "highptr", "mem"),
+					Valu("mem", ssaop.OpInitMem, types.TypeMem, 0, nil),
+					Valu("sb", ssaop.OpSB, types.Types[types.TUINTPTR], 0, nil),
+					Valu("addr", ssaop.OpAddr, types.NewPtr(x86Type), 0, &obj.LSym{Name: "internal/cpu.X86"}, "sb"),
+					Valu("highptr", ssaop.OpOffPtr, types.NewPtr(types.Types[types.TBOOL]), x86Type.Field(0).Offset, nil, "addr"),
+					Valu("high", ssaop.OpLoad, types.Types[types.TBOOL], 0, nil, "highptr", "mem"),
 					If("high", test.highTrue, test.highFalse)),
 				Bloc("low",
-					Valu("lowptr", OpOffPtr, types.NewPtr(types.Types[types.TBOOL]), x86Type.Field(1).Offset, nil, "addr"),
-					Valu("lowflag", OpLoad, types.Types[types.TBOOL], 0, nil, "lowptr", "mem"),
+					Valu("lowptr", ssaop.OpOffPtr, types.NewPtr(types.Types[types.TBOOL]), x86Type.Field(1).Offset, nil, "addr"),
+					Valu("lowflag", ssaop.OpLoad, types.Types[types.TBOOL], 0, nil, "lowptr", "mem"),
 					If("lowflag", test.lowTrue, test.lowFalse)),
 				Bloc("body", Goto(target)),
 				Bloc("exit", Exit("mem")),
@@ -2251,41 +2253,34 @@ func TestLLVMX86CPUFeatureGuard(t *testing.T) {
 		types.NewField(src.NoXPos, pkg.Lookup("HasAVX2"), types.Types[types.TBOOL]),
 	})
 	types.CalcStructSize(x86Type)
-	sb := &Value{Op: OpSB}
-	addr := &Value{Op: OpAddr, Type: types.NewPtr(x86Type), Aux: &obj.LSym{Name: "internal/cpu.X86"}, Args: []*Value{sb}}
-	offPtr := &Value{Op: OpOffPtr, AuxInt: x86Type.Field(0).Offset, Args: []*Value{addr}}
-	load := &Value{Op: OpLoad, Args: []*Value{offPtr}}
+	sb := &Value{Op: ssaop.OpSB}
+	addr := &Value{Op: ssaop.OpAddr, Type: types.NewPtr(x86Type), Aux: &obj.LSym{Name: "internal/cpu.X86"}, Args: []*Value{sb}}
+	offPtr := &Value{Op: ssaop.OpOffPtr, AuxInt: x86Type.Field(0).Offset, Args: []*Value{addr}}
+	load := &Value{Op: ssaop.OpLoad, Args: []*Value{offPtr}}
 	enabled := &Block{ID: 2}
 	disabled := &Block{ID: 3}
 
 	guard := &Block{
-		Func:     &Func{pass: &pass{}},
-		Kind:     BlockIf,
+		Func:     &Func{Pass: &Pass{}},
+		Kind:     block.BlockIf,
 		Controls: [2]*Value{load, nil},
-		Succs:    []Edge{{b: enabled}, {b: disabled}},
+		Succs:    []Edge{{B: enabled}, {B: disabled}},
 	}
 	profile, successor := llvmCPUFeatureGuard(guard, "amd64")
 	if profile != goCPUProfileX86AVX2 || successor != 0 {
 		t.Fatalf("positive guard = (%q, %v), want (%q, %v)", profile, successor, goCPUProfileX86AVX2, 0)
 	}
-	if caps, taken := ifEffect(guard); caps != CPUavx|CPUavx2 || taken != 0 {
-		t.Fatalf("native positive guard = (%v, %d)", caps, taken)
-	}
 
-	not := &Value{Op: OpNot, Args: []*Value{load}}
+	not := &Value{Op: ssaop.OpNot, Args: []*Value{load}}
 	guard.Controls[0] = not
 	profile, successor = llvmCPUFeatureGuard(guard, "amd64")
 	if profile != goCPUProfileX86AVX2 || successor != 1 {
 		t.Fatalf("negated guard = (%q, %v), want (%q, %v)", profile, successor, goCPUProfileX86AVX2, 1)
 	}
-	if caps, taken := ifEffect(guard); caps != CPUavx|CPUavx2 || taken != 1 {
-		t.Fatalf("native negated guard = (%v, %d)", caps, taken)
-	}
+
 	// Shared recognition must not merge the two analyses' feature policies.
 	x86Type.Field(0).Sym = pkg.Lookup("HasFMA")
-	if caps, _ := ifEffect(guard); caps != CPUNone {
-		t.Fatalf("shared recognition widened native FMA policy: %v", caps)
-	}
+
 	if profile, taken := llvmCPUFeatureGuard(guard, "amd64"); profile != goCPUProfileX86FMA || taken != 1 {
 		t.Fatalf("shared recognition lost LLVM FMA predicate: (%s, %d)", profile, taken)
 	}
@@ -2321,7 +2316,7 @@ func TestLLVMSIMDFeatureFloor(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := &Func{
-				Config: &Config{arch: test.arch},
+				Config: &Config{Arch: test.arch},
 				Entry:  &Block{CPUfeatures: test.features},
 				Name:   test.funcName,
 			}

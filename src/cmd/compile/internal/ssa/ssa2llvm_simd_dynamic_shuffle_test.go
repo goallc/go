@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"fmt"
 	"regexp"
@@ -25,17 +26,17 @@ func dynamicShuffleReference(family string, bits int, x, y, indices []uint64) []
 	for i, index := range indices {
 		source := x
 		switch family {
-		case "ConcatPermute":
+		case "ConcatLookupMod":
 			source = append(append([]uint64(nil), x...), y...)
 		case "LookupOrZero":
 			if index >= uint64(n) {
 				continue
 			}
-		case "PermuteOrZero", "PermuteOrZeroGrouped":
+		case "LookupModOrZero", "LookupModOrZeroGrouped":
 			if index >= uint64(1)<<(bits-1) {
 				continue
 			}
-			if family == "PermuteOrZeroGrouped" {
+			if family == "LookupModOrZeroGrouped" {
 				start := i / 16 * 16
 				source = x[start : start+16]
 			}
@@ -49,9 +50,9 @@ func TestLLVMGeneratedSIMDDynamicShuffles(t *testing.T) {
 	oldTypes, oldModule := type2lTypes, CurrentModule
 	type2lTypes = make(map[*types.Type]llvm.Type)
 	defer func() { type2lTypes, CurrentModule = oldTypes, oldModule }()
-	pattern := regexp.MustCompile(`^(Permute|ConcatPermute|LookupOrZero|PermuteOrZero|PermuteOrZeroGrouped)(Int|Uint|Float)(8|16|32|64)x([0-9]+)$`)
+	pattern := regexp.MustCompile(`^(LookupMod|ConcatLookupMod|LookupOrZero|LookupModOrZero|LookupModOrZeroGrouped)(Int|Uint|Float)(8|16|32|64)x([0-9]+)$`)
 	count := 0
-	for op := Op(0); int(op) < len(goALLCSIMDOpcodeIndex); op++ {
+	for op := ssaop.Op(0); int(op) < len(goALLCSIMDOpcodeIndex); op++ {
 		match := pattern.FindStringSubmatch(op.String())
 		if match == nil {
 			continue
@@ -69,7 +70,7 @@ func TestLLVMGeneratedSIMDDynamicShuffles(t *testing.T) {
 		if info.lane != wantLane || int(info.laneBits) != bits {
 			t.Fatalf("%s descriptor does not describe its data lanes", op)
 		}
-		if bits == 8 && (family == "Permute" || family == "ConcatPermute") && info.amd64.cpuProfile != goCPUProfileX86AVX512VBMI {
+		if bits == 8 && (family == "LookupMod" || family == "ConcatLookupMod") && info.amd64.cpuProfile != goCPUProfileX86AVX512VBMI {
 			t.Fatalf("%s must require VBMI", op)
 		}
 		arch := "amd64"
@@ -98,7 +99,7 @@ func TestLLVMGeneratedSIMDDynamicShuffles(t *testing.T) {
 				defer module.Dispose()
 				defer builder.Dispose()
 				arity := 2
-				if family == "ConcatPermute" {
+				if family == "ConcatLookupMod" {
 					arity = 3
 				}
 				mask := ^uint64(0) >> (64 - bits)
@@ -117,7 +118,7 @@ func TestLLVMGeneratedSIMDDynamicShuffles(t *testing.T) {
 					// These constant-folding unit functions run under the exact
 					// descriptor capability floor; separate FMV tests verify the
 					// source guard, resolver predicates, and unguarded rejection.
-					ctx := &LLVMFuncContext{F: &Func{Config: &Config{arch: arch}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}}, CPUFeatures: &llvmCPUFeaturePlan{floor: info.archInfo(arch).cpuProfile}, Vs: make(map[ID]llvm.Value), b: builder}
+					ctx := &LLVMFuncContext{F: &Func{Config: &Config{Arch: arch}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}}, CPUFeatures: &llvmCPUFeaturePlan{floor: info.archInfo(arch).cpuProfile}, Vs: make(map[ID]llvm.Value), b: builder}
 					args := make([]*Value, arity)
 					sources := make([][]uint64, arity)
 					for side := range args {
@@ -125,7 +126,7 @@ func TestLLVMGeneratedSIMDDynamicShuffles(t *testing.T) {
 						if side == arity-1 {
 							typ = indexVector
 						}
-						args[side] = &Value{ID: ID(side + 1), Op: OpArg, Type: typ}
+						args[side] = &Value{ID: ID(side + 1), Op: ssaop.OpArg, Type: typ}
 						values := make([]llvm.Value, n)
 						sources[side] = make([]uint64, n)
 						for i := range values {
@@ -138,7 +139,7 @@ func TestLLVMGeneratedSIMDDynamicShuffles(t *testing.T) {
 						}
 						ctx.Vs[args[side].ID] = llvm.ConstBitCast(llvm.ConstVector(values, false), getLLVMType(typ))
 					}
-					if family == "Permute" || family == "ConcatPermute" {
+					if family == "LookupMod" || family == "ConcatLookupMod" {
 						args = append([]*Value{args[arity-1]}, args[:arity-1]...)
 					}
 					v := &Value{ID: 4, Op: op, Type: vector, Args: args}

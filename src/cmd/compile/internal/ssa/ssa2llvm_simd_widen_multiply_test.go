@@ -7,6 +7,7 @@
 package ssa
 
 import (
+	"cmd/compile/internal/ssa/ssaop"
 	"cmd/compile/internal/types"
 	"testing"
 
@@ -18,20 +19,20 @@ func TestLLVMGeneratedSIMDWidenMultiply(t *testing.T) {
 	type2lTypes = make(map[*types.Type]llvm.Type)
 	defer func() { type2lTypes, CurrentModule = oldTypes, oldModule }()
 	for _, tc := range []struct {
-		op           Op
+		op           ssaop.Op
 		bits, lanes  int
 		signed, even bool
 	}{
-		{OpMulWidenEvenInt32x4, 32, 4, true, true},
-		{OpMulWidenEvenInt32x8, 32, 8, true, true},
-		{OpMulWidenEvenUint32x4, 32, 4, false, true},
-		{OpMulWidenEvenUint32x8, 32, 8, false, true},
-		{OpMulWidenLoInt8x16, 8, 16, true, false},
-		{OpMulWidenLoInt16x8, 16, 8, true, false},
-		{OpMulWidenLoInt32x4, 32, 4, true, false},
-		{OpMulWidenLoUint8x16, 8, 16, false, false},
-		{OpMulWidenLoUint16x8, 16, 8, false, false},
-		{OpMulWidenLoUint32x4, 32, 4, false, false},
+		{ssaop.OpMulWidenEvenInt32x4, 32, 4, true, true},
+		{ssaop.OpMulWidenEvenInt32x8, 32, 8, true, true},
+		{ssaop.OpMulWidenEvenUint32x4, 32, 4, false, true},
+		{ssaop.OpMulWidenEvenUint32x8, 32, 8, false, true},
+		{ssaop.OpMulWidenInt8x16, 8, 16, true, false},
+		{ssaop.OpMulWidenInt16x8, 16, 8, true, false},
+		{ssaop.OpMulWidenInt32x4, 32, 4, true, false},
+		{ssaop.OpMulWidenUint8x16, 8, 16, false, false},
+		{ssaop.OpMulWidenUint16x8, 16, 8, false, false},
+		{ssaop.OpMulWidenUint32x4, 32, 4, false, false},
 	} {
 		t.Run(tc.op.String(), func(t *testing.T) {
 			kinds := map[int]types.Kind{8: types.TUINT8, 16: types.TUINT16, 32: types.TUINT32, 64: types.TUINT64}
@@ -47,7 +48,7 @@ func TestLLVMGeneratedSIMDWidenMultiply(t *testing.T) {
 			defer builder.Dispose()
 			fn := llvm.AddFunction(module, "multiply", llvm.FunctionType(getLLVMType(output), nil, false))
 			builder.SetInsertPointAtEnd(llvm.AddBasicBlock(fn, "entry"))
-			xArg, yArg := &Value{ID: 1, Op: OpArg, Type: input}, &Value{ID: 2, Op: OpArg, Type: input}
+			xArg, yArg := &Value{ID: 1, Op: ssaop.OpArg, Type: input}, &Value{ID: 2, Op: ssaop.OpArg, Type: input}
 			v := &Value{ID: 3, Op: tc.op, Type: output, Args: []*Value{xArg, yArg}}
 			arch := "arm64"
 			if tc.even {
@@ -68,7 +69,7 @@ func TestLLVMGeneratedSIMDWidenMultiply(t *testing.T) {
 						ys[i] = llvm.ConstInt(GlobalCtxt.IntType(tc.bits), data[(b+3*i)%len(data)], false)
 					}
 					ctx := &LLVMFuncContext{
-						F:           &Func{Config: &Config{arch: arch}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}},
+						F:           &Func{Config: &Config{Arch: arch}, Entry: &Block{CPUfeatures: CPUavx | CPUavx2 | CPUavx512}},
 						CPUFeatures: &llvmCPUFeaturePlan{floor: info.archInfo(arch).cpuProfile},
 						Vs:          map[ID]llvm.Value{1: llvm.ConstVector(xs, false), 2: llvm.ConstVector(ys, false)}, b: builder,
 					}

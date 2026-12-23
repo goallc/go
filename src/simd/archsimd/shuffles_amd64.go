@@ -602,138 +602,58 @@ func (x Uint16x32) PermuteScalarsLoGrouped(a, b, c, d uint8) Uint16x32 {
 
 // InterleaveHiGrouped interleaves the elements of the high half of each 128-bit subvector of x and y.
 //
-// A carryless multiplication uses bitwise XOR instead of
-// add-with-carry, for example (in base two):
-//
-//	11 * 11 = 11 * (10 ^ 1) = (11 * 10) ^ (11 * 1) = 110 ^ 11 = 101
-//
-// This also models multiplication of polynomials with coefficients
-// from GF(2) -- 11 * 11 models (x+1)*(x+1) = x**2 + (1^1)x + 1 =
-// x**2 + 0x + 1 = x**2 + 1 modeled by 101.  (Note that "+" adds
-// polynomial terms, but coefficients "add" with XOR.)
-//
-// Asm: VPCLMULQDQ, CPU Feature: AVXPCLMULQDQ
-func (x Uint64x2) CarrylessMultiplyEven(y Uint64x2) Uint64x2 {
-	return x.carrylessMultiply(0, y)
+// Asm: VPUNPCKHBW, CPU Feature: AVX2
+func (x Int8x32) InterleaveHiGrouped(y Int8x32) Int8x32 {
+	return x.interleaveHiGrouped(y)
 }
 
 // InterleaveHiGrouped interleaves the elements of the high half of each 128-bit subvector of x and y.
 //
-// A carryless multiplication uses bitwise XOR instead of
-// add-with-carry, for example (in base two):
-//
-//	11 * 11 = 11 * (10 ^ 1) = (11 * 10) ^ (11 * 1) = 110 ^ 11 = 101
-//
-// This also models multiplication of polynomials with coefficients
-// from GF(2) -- 11 * 11 models (x+1)*(x+1) = x**2 + (1^1)x + 1 =
-// x**2 + 0x + 1 = x**2 + 1 modeled by 101.  (Note that "+" adds
-// polynomial terms, but coefficients "add" with XOR.)
-//
-// Asm: VPCLMULQDQ, CPU Feature: AVXPCLMULQDQ
-func (x Uint64x2) CarrylessMultiplyOdd(y Uint64x2) Uint64x2 {
-	return x.carrylessMultiply(0b10001, y)
+// Asm: VPUNPCKHBW, CPU Feature: AVX512
+func (x Int8x64) InterleaveHiGrouped(y Int8x64) Int8x64 {
+	return x.interleaveHiGrouped(y)
 }
 
 // InterleaveHiGrouped interleaves the elements of the high half of each 128-bit subvector of x and y.
 //
-// A carryless multiplication uses bitwise XOR instead of
-// add-with-carry, for example (in base two):
-//
-//	11 * 11 = 11 * (10 ^ 1) = (11 * 10) ^ (11 * 1) = 110 ^ 11 = 101
-//
-// This also models multiplication of polynomials with coefficients
-// from GF(2) -- 11 * 11 models (x+1)*(x+1) = x**2 + (1^1)x + 1 =
-// x**2 + 0x + 1 = x**2 + 1 modeled by 101.  (Note that "+" adds
-// polynomial terms, but coefficients "add" with XOR.)
-//
-// Asm: VPCLMULQDQ, CPU Feature: AVXPCLMULQDQ
-func (x Uint64x2) CarrylessMultiplyOddEven(y Uint64x2) Uint64x2 {
-	return x.carrylessMultiply(0b1, y)
+// Asm: VPUNPCKHWD, CPU Feature: AVX2
+func (x Int16x16) InterleaveHiGrouped(y Int16x16) Int16x16 {
+	return x.interleaveHiGrouped(y)
 }
 
 // InterleaveHiGrouped interleaves the elements of the high half of each 128-bit subvector of x and y.
 //
-// A carryless multiplication uses bitwise XOR instead of
-// add-with-carry, for example (in base two):
-//
-//	11 * 11 = 11 * (10 ^ 1) = (11 * 10) ^ (11 * 1) = 110 ^ 11 = 101
-//
-// This also models multiplication of polynomials with coefficients
-// from GF(2) -- 11 * 11 models (x+1)*(x+1) = x**2 + (1^1)x + 1 =
-// x**2 + 0x + 1 = x**2 + 1 modeled by 101.  (Note that "+" adds
-// polynomial terms, but coefficients "add" with XOR.)
-//
-// Asm: VPCLMULQDQ, CPU Feature: AVXPCLMULQDQ
-func (x Uint64x2) CarrylessMultiplyEvenOdd(y Uint64x2) Uint64x2 {
-	return x.carrylessMultiply(0b10000, y)
+// Asm: VPUNPCKHWD, CPU Feature: AVX512
+func (x Int16x32) InterleaveHiGrouped(y Int16x32) Int16x32 {
+	return x.interleaveHiGrouped(y)
 }
 
 // InterleaveHiGrouped interleaves the elements of the high half of each 128-bit subvector of x and y.
 //
-// A carryless multiplication uses bitwise XOR instead of
-// add-with-carry, for example (in base two):
-//
-//	11 * 11 = 11 * (10 ^ 1) = (11 * 10) ^ (11 * 1) = 110 ^ 11 = 101
-//
-// This also models multiplication of polynomials with coefficients
-// from GF(2) -- 11 * 11 models (x+1)*(x+1) = x**2 + (1^1)x + 1 =
-// x**2 + 0x + 1 = x**2 + 1 modeled by 101.  (Note that "+" adds
-// polynomial terms, but coefficients "add" with XOR.)
-//
-// Asm: VPCLMULQDQ, CPU Feature: VPCLMULQDQ
-func (x Uint64x4) CarrylessMultiplyEven(y Uint64x4) Uint64x4 {
-	return x.carrylessMultiply(0, y)
+// Asm: VPUNPCKHDQ, CPU Feature: AVX2
+func (x Int32x8) InterleaveHiGrouped(y Int32x8) Int32x8 {
+	return x.interleaveHiGrouped(y)
 }
 
 // InterleaveHiGrouped interleaves the elements of the high half of each 128-bit subvector of x and y.
 //
-// A carryless multiplication uses bitwise XOR instead of
-// add-with-carry, for example (in base two):
-//
-//	11 * 11 = 11 * (10 ^ 1) = (11 * 10) ^ (11 * 1) = 110 ^ 11 = 101
-//
-// This also models multiplication of polynomials with coefficients
-// from GF(2) -- 11 * 11 models (x+1)*(x+1) = x**2 + (1^1)x + 1 =
-// x**2 + 0x + 1 = x**2 + 1 modeled by 101.  (Note that "+" adds
-// polynomial terms, but coefficients "add" with XOR.)
-//
-// Asm: VPCLMULQDQ, CPU Feature: VPCLMULQDQ
-func (x Uint64x4) CarrylessMultiplyOdd(y Uint64x4) Uint64x4 {
-	return x.carrylessMultiply(0b10001, y)
+// Asm: VPUNPCKHDQ, CPU Feature: AVX512
+func (x Int32x16) InterleaveHiGrouped(y Int32x16) Int32x16 {
+	return x.interleaveHiGrouped(y)
 }
 
 // InterleaveHiGrouped interleaves the elements of the high half of each 128-bit subvector of x and y.
 //
-// A carryless multiplication uses bitwise XOR instead of
-// add-with-carry, for example (in base two):
-//
-//	11 * 11 = 11 * (10 ^ 1) = (11 * 10) ^ (11 * 1) = 110 ^ 11 = 101
-//
-// This also models multiplication of polynomials with coefficients
-// from GF(2) -- 11 * 11 models (x+1)*(x+1) = x**2 + (1^1)x + 1 =
-// x**2 + 0x + 1 = x**2 + 1 modeled by 101.  (Note that "+" adds
-// polynomial terms, but coefficients "add" with XOR.)
-//
-// Asm: VPCLMULQDQ, CPU Feature: VPCLMULQDQ
-func (x Uint64x4) CarrylessMultiplyOddEven(y Uint64x4) Uint64x4 {
-	return x.carrylessMultiply(0b1, y)
+// Asm: VPUNPCKHQDQ, CPU Feature: AVX2
+func (x Int64x4) InterleaveHiGrouped(y Int64x4) Int64x4 {
+	return x.interleaveHiGrouped(y)
 }
 
 // InterleaveHiGrouped interleaves the elements of the high half of each 128-bit subvector of x and y.
 //
-// A carryless multiplication uses bitwise XOR instead of
-// add-with-carry, for example (in base two):
-//
-//	11 * 11 = 11 * (10 ^ 1) = (11 * 10) ^ (11 * 1) = 110 ^ 11 = 101
-//
-// This also models multiplication of polynomials with coefficients
-// from GF(2) -- 11 * 11 models (x+1)*(x+1) = x**2 + (1^1)x + 1 =
-// x**2 + 0x + 1 = x**2 + 1 modeled by 101.  (Note that "+" adds
-// polynomial terms, but coefficients "add" with XOR.)
-//
-// Asm: VPCLMULQDQ, CPU Feature: VPCLMULQDQ
-func (x Uint64x4) CarrylessMultiplyEvenOdd(y Uint64x4) Uint64x4 {
-	return x.carrylessMultiply(0b10000, y)
+// Asm: VPUNPCKHQDQ, CPU Feature: AVX512
+func (x Int64x8) InterleaveHiGrouped(y Int64x8) Int64x8 {
+	return x.interleaveHiGrouped(y)
 }
 
 // InterleaveHiGrouped interleaves the elements of the high half of each 128-bit subvector of x and y.
