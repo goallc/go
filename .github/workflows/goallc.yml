@@ -50,8 +50,8 @@ jobs:
       run:
         shell: bash
     env:
-      LLVM_SOURCE_REVISION: ca1ffa8b40fd396b9ce2c701924ddb16b0778aa7
-      LLVM_ARTIFACT_PREFIX: goallc-llvm-commit-ca1ffa8b40fd396b9ce2c701924ddb16b0778aa7
+      LLVM_SOURCE_REVISION: 6c010ddf967556d7f973e2017ee8e9511da0595d
+      LLVM_ARTIFACT_PREFIX: goallc-llvm-commit-6c010ddf967556d7f973e2017ee8e9511da0595d
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 5G
 
