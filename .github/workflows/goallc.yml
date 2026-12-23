@@ -1,4 +1,4 @@
-name: Windows Go 1.28 exception stack control
+name: Go 1.28 arm64 compiler diagnostics
 on: workflow_dispatch
 permissions:
   actions: read
@@ -8,7 +8,7 @@ defaults:
     shell: bash
 jobs:
   control:
-    runs-on: windows-2025
+    runs-on: ubuntu-22.04-arm
     env:
       GOROOT: ${{ github.workspace }}
       GOENV: 'off'
@@ -17,7 +17,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: bc308d23ef872ed92c1f0711e6b3615705ed9c52
+          ref: 0d6ecb888dc4fcd45d8ac6e9b4dc9da69365194e
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
@@ -25,9 +25,9 @@ jobs:
       - name: Download CI SDK
         uses: actions/download-artifact@v5
         with:
-          run-id: 51364095154
+          run-id: 51381427549
           github-token: ${{ github.token }}
-          name: goallc-sdk-windows-amd64
+          name: goallc-sdk-linux-arm64
           path: ${{ runner.temp }}/sdk
 
       - name: Restore CI SDK
@@ -65,23 +65,14 @@ jobs:
           ./bin/go tool compile -V=full
           .goallc/llvm/bin/FileCheck --version
 
-      - name: Identify wide calls outside the AVX floor
+      - name: Inspect register use in the stack observer
         run: |
-          export GOTMPDIR="$(cygpath -m "$RUNNER_TEMP")"
-          ./bin/go test -work -c -x -gcflags=-llvm-keep-ir simd || true
-          python3 - <<'PYTHON'
-          import os,re,pathlib
-          for p in pathlib.Path(os.environ["GOTMPDIR"]).glob("go-build*/**/*.opt.ll"):
-              print(p)
-              lines=p.read_text(errors="replace").splitlines()
-              attr={m[1]:l for l in lines if (m:=re.match(r"attributes #(\d+) =",l))}
-              fn=""
-              for l in lines:
-                  if l.startswith("define "):
-                      fn=l
-                      match=re.search(r" #(\d+)",l)
-                      flags=attr.get(match[1],"") if match else ""
-                  if fn and ("goabiinternal" in l or "goabi0" in l) and re.search(r"<(32 x i8|16 x i16|8 x (float|i32)|4 x (i64|double))>",l):
-                      print(fn[:260],l[:320],flags[:200])
-                      fn=""
-          PYTHON
+          GOEXPERIMENT=runtimesecret go test -c -o "$RUNNER_TEMP/secret.test" runtime/secret
+          go tool objdump -s 'secret(_test)?\.(TestGoExit|waitRangeCleared|rangeHasSecret)$' "$RUNNER_TEMP/secret.test"
+          "$RUNNER_TEMP/secret.test" -test.run '^TestGoExit$' -test.count 3 -test.v
+      - name: Inspect caller attribution
+        if: always()
+        run: |
+          go test -c -o "$RUNNER_TEMP/caller.test" src/simd/testdata/recover_test.go
+          go tool objdump -s 'callCrossPkgCaller|CallerNameInline' "$RUNNER_TEMP/caller.test"
+          "$RUNNER_TEMP/caller.test" -test.run '^TestCrossPackageCaller$' -test.v
