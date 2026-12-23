@@ -65,14 +65,12 @@ jobs:
           ./bin/go tool compile -V=full
           .goallc/llvm/bin/FileCheck --version
 
-      - name: Check bootstrap and trace
+      - name: Follow weak init relocation through the linker
         run: |
-          git restore --source=HEAD src/cmd/compile/internal/types2/stdlib_test.go
-          go test -count=1 cmd/compile/internal/types2 -run '^TestStdlib$' || true
-          go test -count=1 runtime -run '^TestTraceSTW$' || true
-      - name: Identify unresolved call
-        run: |
-          sed -i '/case objabi.R_CALLARM64:$/,/var t int64/ { /var t int64/i\        if !ldr.AttrReachable(rs) { panic(ldr.SymName(s) + " calls unreachable " + ldr.SymName(rs)) }
-          }' src/cmd/link/internal/arm64/asm.go
+          sed -i '/if naux != 0 .*IsPkgInit/i\        if d.ldr.SymName(symIdx) == "time.init" { println("TIME init",symIdx,naux,d.ldr.IsPkgInit(symIdx),d.ldr.IsExternal(symIdx)) }' src/cmd/link/internal/ld/deadcode.go
+          sed -i '/su.SetRelocSym(i, d.mapinitnoop)/a\                println("MAP rewrite",d.ldr.SymName(idx),i,rsn)' src/cmd/link/internal/ld/deadcode.go
+          sed -i '984i\            if !ldr.AttrReachable(rs) { println("UNREACHABLE",ldr.SymName(s),s,ldr.IsPkgInit(s),r.Weak(),ldr.SymName(rs)) }' src/cmd/link/internal/arm64/asm.go
           go install cmd/link
-          go test -v -count=3 internal/coverage/cfile -run '^TestCoverageApis$'
+          cd src/internal/coverage/cfile
+          go build -work -gcflags=time=-llvm-keep-ir -covermode=atomic -coverpkg=all testdata/harness.go || true
+          grep -hE '^define .*@time.init\(' /tmp/go-build*/export/*.ll | head -6
