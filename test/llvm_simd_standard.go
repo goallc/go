@@ -147,9 +147,15 @@ func main() {
 	var gotFloatMin, gotFloatMax [4]float32
 	floatMin.StoreArray(&gotFloatMin)
 	floatMax.StoreArray(&gotFloatMax)
-	if !math.IsNaN(float64(gotFloatMin[0])) || !math.IsNaN(float64(gotFloatMax[0])) ||
-		!math.Signbit(float64(gotFloatMin[1])) || math.Signbit(float64(gotFloatMax[1])) ||
-		gotFloatMin[2] != -7 || gotFloatMax[2] != 7 ||
+	if runtime.GOARCH == "amd64" {
+		if gotFloatMin[0] != 1 || gotFloatMax[0] != 1 || math.Float32bits(gotFloatMin[1]) != 0 || math.Float32bits(gotFloatMax[1]) != 0 {
+			panic(36)
+		}
+	} else if !math.IsNaN(float64(gotFloatMin[0])) || !math.IsNaN(float64(gotFloatMax[0])) ||
+		!math.Signbit(float64(gotFloatMin[1])) || math.Signbit(float64(gotFloatMax[1])) {
+		panic(36)
+	}
+	if gotFloatMin[2] != -7 || gotFloatMax[2] != 7 ||
 		gotFloatMin[3] != -8 || gotFloatMax[3] != 8 {
 		panic(36)
 	}

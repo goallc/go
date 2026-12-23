@@ -2381,6 +2381,17 @@ func (lfc *LLVMFuncContext) lowerGeneratedSIMD(v *Value) (llvm.Value, bool) {
 		fn := getOrInsertLLVMIntrinsic(fmt.Sprintf("llvm.fma.v%df%d", lanes, laneBits), sig)
 		return finish(lfc.simdLaneResult(v, lfc.b.CreateCall(sig, fn, []llvm.Value{x, y, z}, v.String())))
 	case goALLCSIMDLowerMax, goALLCSIMDLowerMin:
+		if isFloat && lfc.F.Config.Arch == "amd64" {
+			// MINPS/MAXPS and their double-precision forms return the second
+			// operand for both unordered and equal lanes (including +/-0).
+			x, y := lfc.simdLaneOperands(v, laneType, lanes)
+			pred := llvm.FloatOGT
+			if info.lowering == goALLCSIMDLowerMin {
+				pred = llvm.FloatOLT
+			}
+			first := lfc.b.CreateFCmp(pred, x, y, v.String()+".first")
+			return finish(lfc.simdLaneResult(v, lfc.b.CreateSelect(first, x, y, v.String()+".lanes")))
+		}
 		operation := ""
 		switch info.lane {
 		case goALLCSIMDLaneInt:

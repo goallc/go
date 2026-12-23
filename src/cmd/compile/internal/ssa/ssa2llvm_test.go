@@ -1362,13 +1362,12 @@ func TestLLVMGenericVec128Lowering(t *testing.T) {
 			b:  builder,
 		}
 		context.CPUFeatures = llvmPlanCPUFeatures(context.F)
-		// simdgen's AMD64 intrinsic table passes method y before method x so
-		// VPANDN receives the order required by that target instruction.
+		// Go 1.28 reverses VPANDN operands only during machine lowering.
 		methodY := &Value{ID: 1, Op: ssaop.OpArg, Type: typ}
 		methodX := &Value{ID: 2, Op: ssaop.OpArg, Type: typ}
 		context.Vs[methodY.ID] = function.Param(0)
 		context.Vs[methodX.ID] = function.Param(1)
-		result := &Value{ID: 3, Op: ssaop.OpAndNotInt8x16, Type: typ, Args: []*Value{methodY, methodX}}
+		result := &Value{ID: 3, Op: ssaop.OpAndNotInt8x16, Type: typ, Args: []*Value{methodX, methodY}}
 		builder.CreateRet(context.GenLV(result))
 
 		if err := llvm.VerifyModule(module, llvm.ReturnStatusAction); err != nil {
@@ -1766,7 +1765,7 @@ func TestLLVMGenericWideSIMDLowering(t *testing.T) {
 		{name: "vec512-less-equal-uint16", elem: types.Types[types.TUINT16], resultElem: types.Types[types.TINT16], lanes: 32, op: ssaop.OpLessEqualUint16x32, arity: 2, wants: []string{"icmp ule <32 x i16>", "sext <32 x i1>"}},
 		{name: "vec256-round-float32", elem: types.Types[types.TFLOAT32], resultElem: types.Types[types.TFLOAT32], lanes: 8, op: ssaop.OpRoundFloat32x8, arity: 1, wants: []string{"call <8 x float> @llvm.roundeven.v8f32"}},
 		{name: "vec512-leading-zeros-int64", elem: types.Types[types.TINT64], resultElem: types.Types[types.TINT64], lanes: 8, op: ssaop.OpLeadingZerosInt64x8, arity: 1, wants: []string{"call <8 x i64> @llvm.ctlz.v8i64(<8 x i64> %0, i1 false)"}},
-		{name: "vec512-max-float64", elem: types.Types[types.TFLOAT64], resultElem: types.Types[types.TFLOAT64], lanes: 8, op: ssaop.OpMaxFloat64x8, arity: 2, wants: []string{"call <8 x double> @llvm.maximum.v8f64"}},
+		{name: "vec512-max-float64", elem: types.Types[types.TFLOAT64], resultElem: types.Types[types.TFLOAT64], lanes: 8, op: ssaop.OpMaxFloat64x8, arity: 2, wants: []string{"fcmp ogt <8 x double>", "select <8 x i1>"}},
 		{name: "vec256-average-uint8", elem: types.Types[types.TUINT8], resultElem: types.Types[types.TUINT8], lanes: 32, op: ssaop.OpAverageUint8x32, arity: 2, wants: []string{"lshr <32 x i8>", "sub <32 x i8>"}},
 		{name: "vec256-mul-high-int16", elem: types.Types[types.TINT16], resultElem: types.Types[types.TINT16], lanes: 16, op: ssaop.OpMulHighInt16x16, arity: 2, wants: []string{"sext <16 x i16>", "mul <16 x i32>", "trunc <16 x i32>"}},
 		{name: "vec256-mul-sign-int8", elem: types.Types[types.TINT8], resultElem: types.Types[types.TINT8], lanes: 32, op: ssaop.OpMulSignInt8x32, arity: 2, wants: []string{"call <32 x i8> @llvm.x86.avx2.psign.b"}},
@@ -2025,7 +2024,7 @@ func TestGoALLCGeneratedSIMDDescriptors(t *testing.T) {
 	if !ok {
 		t.Fatal("missing generated AndNot descriptor")
 	}
-	if andNot.amd64.operandOrder != "21" || andNot.arm64.operandOrder != "" {
+	if andNot.amd64.operandOrder != "" || andNot.arm64.operandOrder != "" {
 		t.Fatalf("generated AndNot operand orders = amd64:%q arm64:%q", andNot.amd64.operandOrder, andNot.arm64.operandOrder)
 	}
 
