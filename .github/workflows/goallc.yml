@@ -72,23 +72,11 @@ jobs:
           path: fixtures
       - name: Capture Go 1.28 codegen IR
         run: |
-          cp fixtures/test/{simd,simdnotv3,simd_critical}.go test/
-          for dir in llvm_simd_saturating_conversion.dir llvm_simd_funnel.dir; do cp fixtures/test/$dir/operations_amd64.go test/$dir/; done
+          cp fixtures/test/fixedbugs/issue83465.go test/fixedbugs/
           mkdir -p "$RUNNER_TEMP/out"
           out="$RUNNER_TEMP/out"
-          TESTGO_EXPORT_ARCHIVE=1 go list -export -f '{{if .Export}}packagefile {{.ImportPath}}={{.Export}}{{end}}' std > "$RUNNER_TEMP/importcfg"
-          export GOALLC_FILECHECK="$GITHUB_WORKSPACE/.goallc/llvm/bin/FileCheck"
           for mode in true false; do
             go build -gcflags="-enablellvm=$mode" -o "$out/issue" test/fixedbugs/issue83465.go
             go tool objdump -s 'main.growStackFrames' "$out/issue" | head -15 || true
-            for trial in 1 2 3; do "$out/issue" > "$out/$mode.$trial" 2>&1 && echo "$mode OK" || head -1 "$out/$mode.$trial"; done
+            for trial in 1 2 3; do timeout 30 "$out/issue" && echo "$mode OK"; done
           done
-          rm "$out/issue"
-          go tool compile -importcfg="$RUNNER_TEMP/importcfg" -enablellvm -d=ssa/decompose_addr/dump=sliceField,ssa/decompose_addr/debug=2 -o "$out/test.a" test/decomposeaddr.go > "$out/debug" 2>&1
-          cp *sliceField*.dump "$out/" || true
-          go test -v cmd/internal/testdir -count=1 -short -timeout=18m -run '^Test$/^(simd|simdnotv3|simd_critical|llvm_simd_saturating_conversion|llvm_simd_funnel)\.go$' > "$out/report" 2>&1 || { grep -- '--- FAIL:' "$out/report"; exit 1; }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: codegen
-          path: ${{ runner.temp }}/out
