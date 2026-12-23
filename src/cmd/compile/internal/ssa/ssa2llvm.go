@@ -3572,6 +3572,14 @@ func (lfc *LLVMFuncContext) staticCall(v *Value) llvm.Value {
 	call := lfc.b.CreateCall(sig.Type, fn, args, name)
 	call.SetInstructionCallConv(cc)
 	configureLLVMCall(call, sig)
+	// A Midway dispatcher has FuncIDWrapper and is skipped by runtime.Caller.
+	// Inlining its implementation into that frame would hide both frames.
+	// Keep the boundary only at dispatcher calls, not inside the variants.
+	if strings.Contains(aux.Fn.Name, "@simd") {
+		if caller := lfc.F.Frontend().Func(); caller != nil && caller.Wrapper() {
+			call.AddCallSiteAttribute(llvmAttributeFunctionIndex, llvmNoInlineAttribute())
+		}
+	}
 	llvmFunctions.bindCall(call, fn, args, cc, v)
 	lfc.requireCPUFeature(v, call)
 	lfc.materializeAddressedResults(v, call, aux)
