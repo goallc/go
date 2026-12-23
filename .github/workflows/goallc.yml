@@ -54,7 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         name: ${{ fromJSON(format('["{0}"]', inputs.platform)) }}
-        group: [gocmd]
+        group: [bootstrap]
     env:
       GOROOT: ${{ github.workspace }}
       GO_BUILDER_NAME: goallc-${{ matrix.name }}
@@ -67,7 +67,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 7d76d6a49d1017313625242414128e4bc77e8a1d
+          ref: 11662fe051ac4f1d186455983f708e920d18f650
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
@@ -124,7 +124,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 51440539243
-          name: goallc-llvm-commit-7bb5a87ce948-${{ matrix.name }}
+          name: goallc-llvm-commit-7bb5a87ce948b233c47a99be04db8cd4a76d200e-${{ matrix.name }}
           path: ${{ runner.temp }}/bootstrap-llvm
 
       - name: Prepare clean source tree for vendor comparison and bootstrap
@@ -133,6 +133,7 @@ jobs:
         run: |
           set -euo pipefail
           binding=src/cmd/vendor/github.com/goallc/go-llvm
+          if [[ "$RUNNER_OS" == Windows ]]; then RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP"); fi
           mkdir "$RUNNER_TEMP/binding-inputs"
           for input in llvm libLLVMGoALLC.a libLLVMGoALLC.a.stamp; do
             if [[ -e "$binding/$input" || -L "$binding/$input" ]]; then
