@@ -68,7 +68,7 @@ jobs:
       - name: Identify wide calls outside the AVX floor
         run: |
           export GOTMPDIR="$(cygpath -m "$RUNNER_TEMP")"
-          ./bin/go test -work -c -gcflags='simd_test=-llvm-keep-ir' simd || true
+          ./bin/go test -work -c -x -gcflags=-llvm-keep-ir simd || true
           python3 - <<'PYTHON'
           import os,re,pathlib
           for p in pathlib.Path(os.environ["GOTMPDIR"]).glob("go-build*/**/*.opt.ll"):
@@ -81,7 +81,7 @@ jobs:
                       fn=l
                       match=re.search(r" #(\d+)",l)
                       flags=attr.get(match[1],"") if match else ""
-                  if fn and "+avx" not in flags and ("goabiinternal" in l or "goabi0" in l) and re.search(r"<(32 x i8|16 x i16|8 x (float|i32)|4 x (i64|double))>",l):
+                  if fn and ("goabiinternal" in l or "goabi0" in l) and re.search(r"<(32 x i8|16 x i16|8 x (float|i32)|4 x (i64|double))>",l):
                       print(fn[:260],l[:320],flags[:200])
                       fn=""
           PYTHON
