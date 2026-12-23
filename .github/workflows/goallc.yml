@@ -501,6 +501,7 @@ jobs:
           binding=src/cmd/vendor/github.com/goallc/go-llvm
           # go list std warns about directory symlinks under vendor.
           # Restore only the headers needed by cgo on every test host.
+          if [[ -L "$binding/llvm" ]]; then unlink "$binding/llvm"; fi
           mkdir -p "$binding/llvm"
           cp -R .goallc/llvm/include "$binding/llvm/"
           if [[ "$RUNNER_OS" == Windows ]]; then
