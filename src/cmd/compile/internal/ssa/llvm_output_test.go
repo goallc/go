@@ -26,6 +26,12 @@ func TestLLVMDeterministicOutput(t *testing.T) {
 	var code strings.Builder
 	code.WriteString(`package p
 func F(p *int, n int) int { q := p; r := q; s := r; if n > 0 { return *s }; return *q }
+// Exercise independent ABI0 result homes like internal/cpu.cpuid.
+func readWords(x uint32) (uint32, uint32, uint32, uint32)
+func Words(dst *[8]uint32) {
+    dst[0], dst[1], dst[2], dst[3] = readWords(1)
+    dst[4], dst[5], dst[6], dst[7] = readWords(2)
+}
 type Node struct { Next *Node; Value int }
 func (n Node) Get() int { return n.Value }
 var Method = (*Node).Get
@@ -328,6 +334,11 @@ func Caller(x int) int { return Add(x) }
 // An inline instance sharing its symbol can still require a distinct mapping.
 func checkLLVMAbstractFunctionMappings(t *testing.T, ir string) {
 	t.Helper()
+	for _, def := range regexp.MustCompile(`(?m)^define [^\n]+\n\s*goobj\.abstract:`).FindAllString(ir, -1) {
+		if !strings.Contains(def, "!goobj.content_addressable") {
+			t.Errorf("abstract closure lacks content identity: %s", def)
+		}
+	}
 	definitions := regexp.MustCompile(`(?m)^define [^\n]* !dbg (![0-9]+)`).FindAllStringSubmatch(ir, -1)
 	if len(definitions) == 0 {
 		t.Fatal("missing function debug attachments")
