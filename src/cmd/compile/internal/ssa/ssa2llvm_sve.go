@@ -21,7 +21,9 @@ func (c *LLVMFuncContext) sveBytes() llvm.Value {
 	sig := llvm.FunctionType(GlobalCtxt.Int64Type(), nil, false)
 	// RDVL X0, #1. Use the encoding so baseline arm64 needs no +sve.
 	asm := llvm.InlineAsm(sig, ".inst 0x04bf5020", "={x0}", true, false, llvm.InlineAsmDialectATT, false)
-	return c.b.CreateCall(sig, asm, nil, "vl")
+	call := c.b.CreateCall(sig, asm, nil, "vl")
+	markLLVMGCLeafCall(call)
+	return call
 }
 
 func (c *LLVMFuncContext) lowerSVE(v *Value) (llvm.Value, bool) {

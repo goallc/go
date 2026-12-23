@@ -87,7 +87,7 @@ func TestLLVMSVEActiveLanes(t *testing.T) {
 		t.Fatal(err)
 	}
 	ir := m.String()
-	for _, want := range []string{"0x04bf5020", "llvm.masked.load.", "llvm.masked.store.", "fcmp oeq", "shufflevector"} {
+	for _, want := range []string{"0x04bf5020", goGCLeafFunctionAttr, "llvm.masked.load.", "llvm.masked.store.", "fcmp oeq", "shufflevector"} {
 		if !strings.Contains(ir, want) {
 			t.Fatalf("missing %s in SVE lowering:\n%s", want, ir)
 		}
