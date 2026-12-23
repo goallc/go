@@ -5160,6 +5160,9 @@ func LLVMCompile(f *Func, storeOrder func([]*Value, *SparseSet, []int32) []*Valu
 		}
 	}
 	cgoUnsafeArgs := frontendFunc != nil && frontendFunc.Pragma&ir.CgoUnsafeArgs != 0
+	if cgoUnsafeArgs {
+		FCtxt.LF.AddFunctionAttr(GlobalCtxt.CreateStringAttribute("go-cgo-unsafe-args", ""))
+	}
 	// TODO(goallc): Native Go permits nosplit functions to be inlined, and the
 	// linker checks the final GoObj PCSP tables and call relocations against the
 	// nosplit limit. This conservative fence currently keeps LLVM inlining from
