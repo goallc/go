@@ -530,6 +530,7 @@ jobs:
         run: |
           set -euo pipefail
           binding=src/cmd/vendor/github.com/goallc/go-llvm
+          if [[ "$RUNNER_OS" == Windows ]]; then RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP"); fi
           mkdir "$RUNNER_TEMP/binding-inputs"
           for input in llvm libLLVMGoALLC.a libLLVMGoALLC.a.stamp; do
             if [[ -e "$binding/$input" || -L "$binding/$input" ]]; then
