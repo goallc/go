@@ -309,6 +309,14 @@ func TestTimerFairness2(t *testing.T) {
 // Declaring a var avoids inlining at the call site.
 var preempt = func() int {
 	var a [128]int
+	return preemptSum(&a)
+}
+
+// Keep the stack frame used to test the split check. Otherwise the compiler
+// can fold the sum of a zero array and turn preempt into a frameless leaf.
+//
+//go:noinline
+func preemptSum(a *[128]int) int {
 	sum := 0
 	for _, v := range a {
 		sum += v
