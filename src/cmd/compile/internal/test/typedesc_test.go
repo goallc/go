@@ -129,37 +129,38 @@ func compileSym(t *testing.T, dir, name, src, sym string) string {
 	return ""
 }
 
+func resolveObjectSym(r *goobj.Reader, s goobj.SymRef) string {
+	// Referenced symbols from other packages are named in the refName
+	// table; the rest are indexed, in the order the reader lays them out.
+	var i uint32
+	switch s.PkgIdx {
+	case goobj.PkgIdxInvalid:
+		return ""
+	case goobj.PkgIdxHashed64:
+		i = s.SymIdx + uint32(r.NSym())
+	case goobj.PkgIdxHashed:
+		i = s.SymIdx + uint32(r.NSym()+r.NHashed64def())
+	case goobj.PkgIdxNone:
+		i = s.SymIdx + uint32(r.NSym()+r.NHashed64def()+r.NHasheddef())
+	case goobj.PkgIdxBuiltin:
+		name, _ := goobj.BuiltinName(int(s.SymIdx))
+		return name
+	case goobj.PkgIdxSelf:
+		i = s.SymIdx
+	default:
+		for j := 0; j < r.NRefName(); j++ {
+			if rn := r.RefName(j); rn.Sym() == s {
+				return rn.Name(r)
+			}
+		}
+		return "?"
+	}
+	return r.Sym(i).Name(r)
+}
+
 // describeSym returns a description of the symbol named sym defined in r, or
 // the empty string if r does not define one.
 func describeSym(r *goobj.Reader, sym string) string {
-	resolve := func(s goobj.SymRef) string {
-		// Referenced symbols from other packages are named in the refName
-		// table; the rest are indexed, in the order the reader lays them out.
-		var i uint32
-		switch s.PkgIdx {
-		case goobj.PkgIdxInvalid:
-			return ""
-		case goobj.PkgIdxHashed64:
-			i = s.SymIdx + uint32(r.NSym())
-		case goobj.PkgIdxHashed:
-			i = s.SymIdx + uint32(r.NSym()+r.NHashed64def())
-		case goobj.PkgIdxNone:
-			i = s.SymIdx + uint32(r.NSym()+r.NHashed64def()+r.NHasheddef())
-		case goobj.PkgIdxBuiltin:
-			name, _ := goobj.BuiltinName(int(s.SymIdx))
-			return name
-		case goobj.PkgIdxSelf:
-			i = s.SymIdx
-		default:
-			for j := 0; j < r.NRefName(); j++ {
-				if rn := r.RefName(j); rn.Sym() == s {
-					return rn.Name(r)
-				}
-			}
-			return "?"
-		}
-		return r.Sym(i).Name(r)
-	}
 
 	ndef := uint32(r.NSym() + r.NHashed64def() + r.NHasheddef() + r.NNonpkgdef())
 	for i := uint32(0); i < ndef; i++ {
@@ -172,7 +173,7 @@ func describeSym(r *goobj.Reader, sym string) string {
 			objabi.SymKind(s.Type()), s.Siz(), s.Align(), s.Dupok(), s.WeakDef(), s.Typelink())
 		fmt.Fprintf(&b, "\tdata % x\n", r.Data(i))
 		for _, rel := range r.Relocs(i) {
-			fmt.Fprintf(&b, "\trel %d+%d t=%v %s+%d\n", rel.Off(), rel.Siz(), objabi.RelocType(rel.Type()), resolve(rel.Sym()), rel.Add())
+			fmt.Fprintf(&b, "\trel %d+%d t=%v %s+%d\n", rel.Off(), rel.Siz(), objabi.RelocType(rel.Type()), resolveObjectSym(r, rel.Sym()), rel.Add())
 		}
 		return b.String()
 	}

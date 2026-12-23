@@ -78,7 +78,7 @@ func structureListing(t *testing.T, gowasm, gcflags string) map[string][]string 
 	if err := os.WriteFile(filepath.Join(dir, "p.go"), []byte(structureSrc), 0666); err != nil {
 		t.Fatal(err)
 	}
-	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-gcflags=-S "+gcflags, "-o", filepath.Join(dir, "p.a"), ".")
+	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-gcflags=-enablellvm=false -S "+gcflags, "-o", filepath.Join(dir, "p.a"), ".")
 	cmd.Dir = dir
 	cmd.Env = append(cmd.Environ(), "GOOS=js", "GOARCH=wasm", "GOWASM="+gowasm)
 	out, err := cmd.CombinedOutput()

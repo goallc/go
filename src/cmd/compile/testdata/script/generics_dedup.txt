@@ -1,4 +1,5 @@
 # b should compile only Box[int] instantiations still referenced after inlining.
+# GoObj may qualify local closure symbols with a content hash.
 # Negative checks match defined symbols (with an address), not U references.
 
 go build -o b.a ./b
@@ -7,7 +8,7 @@ stdout ' T example/a\.Box\[go\.shape\.int\]\.Called$'
 stdout ' T example/a\.Box\[go\.shape\.int\]\.Value$'
 stdout ' T example/a\.Box\[go\.shape\.int\]\.Expr$'
 stdout ' T example/a\.id\[go\.shape\.int\]$'              # called by Called
-stdout ' T example/a\.get\[go\.shape\.int\]\.1$'          # get's closure in Called.func1
+stdout ' T example/a\.get\[go\.shape\.int\]\.1(#[A-Za-z0-9+/=_-]+#)?$'          # get's closure in Called.func1
 stdout ' T example/a\.Box\[go\.shape\.string\]\.Unused$'  # not in package a
 stdout ' T example/a\.Box\[go\.shape\.int8\]\.Value$'     # via b.Emb wrapper
 ! stdout ' T .*Box\[go\.shape\.int\]\.Inlined$'
@@ -19,8 +20,8 @@ go build -gcflags=-d=genericsdedup=0 -o b0.a ./b
 go tool nm b0.a
 stdout ' T example/a\.Box\[go\.shape\.int\]\.Inlined$'
 stdout ' T example/a\.Box\[go\.shape\.int\]\.Unused$'
-stdout ' T example/a\.Box\[go\.shape\.int\]\.Unused\.func1$'
-stdout ' T example/a\.apply\[go\.shape\.int\]\.1$'
+stdout ' T example/a\.Box\[go\.shape\.int\]\.Unused\.func1(#[A-Za-z0-9+/=_-]+#)?$'
+stdout ' T example/a\.apply\[go\.shape\.int\]\.1(#[A-Za-z0-9+/=_-]+#)?$'
 
 # Disabled for custom maxshapelen and runtime (-+).
 go build -gcflags=-d=maxshapelen=499 -o b1.a ./b

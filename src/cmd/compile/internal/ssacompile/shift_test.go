@@ -115,7 +115,8 @@ func makeShiftExtensionFunc(c *Conf, amount int64, lshift, rshift ssaop.Op, typ 
 func runPasses(f *ssa.Func) {
 	for i := range passes {
 		p := &passes[i]
-		if !f.Config.Optimize && !p.Required || p.Disabled {
+		// This harness checks native AMD64 opcodes on synthetic SSA without an ABI.
+		if p.LLVMOnly || !f.Config.Optimize && !p.Required || p.Disabled {
 			continue
 		}
 		f.Pass = p
