@@ -228,7 +228,7 @@ func (c *LLVMFuncContext) lowerSVE(v *Value) (llvm.Value, bool) {
 		y = b.CreateSelect(zero, one, y, "")
 		if signed {
 			// LLVM sdiv overflows for MinInt/-1. Wrapping negation does not.
-			neg := b.CreateICmp(llvm.IntEQ, y, llvmSIMDIntegerSplat(lane, n, ^uint64(0)), "")
+			neg := b.CreateICmp(llvm.IntEQ, y, llvm.ConstAllOnes(vec), "")
 			x = b.CreateSelect(neg, b.CreateNeg(x, ""), b.CreateSDiv(x, b.CreateSelect(neg, one, y, ""), ""), "")
 		} else {
 			x = b.CreateUDiv(x, y, "")

@@ -2419,7 +2419,32 @@ func (lfc *LLVMFuncContext) lowerGeneratedSIMD(v *Value) (llvm.Value, bool) {
 			typeName = fmt.Sprintf("f%d", laneBits)
 		}
 		name := fmt.Sprintf("llvm.%s.v%d%s", operation, lanes, typeName)
-		return finish(lfc.simdBinaryIntrinsic(v, laneType, lanes, name))
+		result := lfc.simdBinaryIntrinsic(v, laneType, lanes, name)
+		if isFloat && lfc.F.Config.Arch == "arm64" {
+			// LLVM minimum/maximum are commutative. ARM FMIN/FMAX give
+			// priority to the first NaN of the same class, with signaling
+			// NaNs taking precedence over quiet ones. Preserve payload bits.
+			x, y := lfc.simdLaneOperands(v, laneType, lanes)
+			class := getLLVMIntrinsicDeclaration("llvm.is.fpclass", x.Type())
+			isClass := func(z llvm.Value, mask uint64) llvm.Value {
+				return lfc.b.CreateCall(class.GlobalValueType(), class,
+					[]llvm.Value{z, llvm.ConstInt(GlobalCtxt.Int32Type(), mask, false)}, "")
+			}
+			// LLVM class masks are 1 for signaling NaN and 2 for quiet NaN.
+			bothNaNs := lfc.b.CreateAnd(isClass(x, 3), isClass(y, 3), "")
+			preferY := lfc.b.CreateAnd(isClass(x, 2), isClass(y, 1), "")
+			nan := lfc.b.CreateSelect(preferY, y, x, "")
+			integer := GlobalCtxt.IntType(laneBits)
+			quietMask := uint64(1) << 22
+			if laneBits == 64 {
+				quietMask = 1 << 51
+			}
+			quietBit := llvmSIMDIntegerSplat(integer, lanes, quietMask)
+			bits := lfc.b.CreateBitCast(nan, quietBit.Type(), "")
+			quietNaN := lfc.b.CreateBitCast(lfc.b.CreateOr(bits, quietBit, ""), x.Type(), "")
+			result = lfc.b.CreateSelect(bothNaNs, quietNaN, result, v.String()+".nan")
+		}
+		return finish(result)
 	}
 
 	if isFloat {
