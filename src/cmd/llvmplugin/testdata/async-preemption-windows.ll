@@ -12,10 +12,15 @@ entry:
 
 !0 = !{!"r14"}
 
-; The ABI0 return repairs R14 with three loads at offsets 15, 22 and 26:
-; runtime.tls_g -> current thread's TLS block -> current g. The final load
-; must not resume after migration with the previous thread's TLS address.
-; Keep the call and ordinary body safe, but make the entire reload unsafe.
+!goobj.config = !{!1}
+!1 = !{!"", !"probe", !"0", !"0", !"0123456789abcdef"}
+!2 = !{}
+!llvm.module.flags = !{!3}
+!3 = !{i32 1, !"goobj.abi", !4}
+!4 = !{!"goallc.goobj.go1.28", !"windows", !"amd64", !"go1.28rc1", !"GOAMD64", !"v1", !"0", !2}
+
+; The five static TLS loads (7+9+4+7+4 bytes) form one unsafe interval.
+; The call and the ordinary body must remain safe.
 ; OBJVIEW-LABEL: "name": "windows_g_reload"
 ; OBJVIEW: "kind": "unsafe_point"
 ; OBJVIEW: "start": 0
@@ -25,8 +30,8 @@ entry:
 ; OBJVIEW-NEXT: "end": 15
 ; OBJVIEW-NEXT: "value": -1
 ; OBJVIEW: "start": 15
-; OBJVIEW-NEXT: "end": 29
+; OBJVIEW-NEXT: "end": 46
 ; OBJVIEW-NEXT: "value": -2
-; OBJVIEW: "start": 29
-; OBJVIEW-NEXT: "end": 33
+; OBJVIEW: "start": 46
+; OBJVIEW-NEXT: "end": 50
 ; OBJVIEW-NEXT: "value": -1

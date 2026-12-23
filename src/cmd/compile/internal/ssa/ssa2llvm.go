@@ -5986,7 +5986,7 @@ func addGoObjConfigMetadata(pkg *types.Pkg) {
 		std = "1"
 	}
 	abi := GlobalCtxt.MDNode([]llvm.Metadata{
-		GlobalCtxt.MDString("goallc.goobj"),
+		GlobalCtxt.MDString("goallc.goobj.go1.28"),
 		GlobalCtxt.MDString(buildcfg.GOOS),
 		GlobalCtxt.MDString(buildcfg.GOARCH),
 		GlobalCtxt.MDString(buildcfg.Version),

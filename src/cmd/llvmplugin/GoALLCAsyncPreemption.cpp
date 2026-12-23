@@ -346,16 +346,29 @@ bool markWindowsGReloadRanges(const MachineFunction &MF,
   if (!GReg)
     return false;
 
-  // Windows ABI0 repair reloads g via the TLS offset, the current thread's
-  // TLS block, then its g slot. Between the latter two loads R14 points into
-  // the old thread's TLS. Preempting and migrating the goroutine there would
-  // resume the final load on another thread with that stale TLS address.
-  // Protect the reserved-register writes, leaving ordinary body PCs safe.
-  for (const MachineBasicBlock &MBB : MF)
-    for (const MachineInstr &MI : MBB)
-      if (!MI.isMetaInstruction() && !MI.isCall() &&
-          MI.modifiesRegister(GReg, &TRI))
+  // Go 1.28 alternates writes to R14 and R12 during static TLS lookup.
+  // Once the TEB has been read, migration would leave the lookup pointing
+  // at the previous thread's TLS. Include the intervening scratch loads.
+  MCRegister Scratch = findPhysicalRegister(TRI, "R12");
+  for (const MachineBasicBlock &MBB : MF) {
+    const MachineInstr *PendingScratch = nullptr;
+    bool PreviousGWrite = false;
+    for (const MachineInstr &MI : MBB) {
+      if (MI.isMetaInstruction())
+        continue;
+      bool WritesG = !MI.isCall() && MI.modifiesRegister(GReg, &TRI);
+      if (WritesG) {
+        if (PendingScratch)
+          MarkUnsafe(*PendingScratch);
         MarkUnsafe(MI);
+      }
+      PendingScratch = PreviousGWrite && Scratch && !MI.isCall() &&
+                               MI.modifiesRegister(Scratch, &TRI)
+                           ? &MI
+                           : nullptr;
+      PreviousGWrite = WritesG;
+    }
+  }
   return true;
 }
 
