@@ -94,6 +94,20 @@ func checkImmediate[T number](name, family string, width, lanes, controls int, a
 			y[i] = input[T](i, 1, round)
 		}
 		for control := 0; control < controls; control++ {
+			// Go 1.28 implements the byte shifts with ConcatWindow. Each
+			// 128-bit group contributes 16 bytes from each input.
+			if enabled && (family == "ConcatShiftBytesRight" || family == "ConcatShiftBytesRightGrouped") && control > 32 {
+				func() {
+					defer func() {
+						if recover() == nil {
+							panic(fmt.Sprintf("%s accepted out-of-range control %d", name, control))
+						}
+					}()
+					shuffle(x, y, got, uint16(control))
+				}()
+				checkedControls++
+				continue
+			}
 			shuffle(x, y, got, uint16(control))
 			want := make([]T, lanes)
 			if enabled {

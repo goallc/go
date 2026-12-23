@@ -90,9 +90,9 @@ func funnelInt32x4(x, y []int32, counts []uint32, count uint64, out []int32) {
 	}
 	if archsimd.X86.AVX512() {
 		a := archsimd.LoadInt32x4(x)
-		c := archsimd.LoadUint32x4(counts).AsInt32x4()
-		a.RotateLeft(c).Store(out[16:20])
-		a.RotateRight(c).Store(out[20:24])
+		c := archsimd.LoadUint32x4(counts)
+		a.ToBits().RotateLeft(c).BitsToInt32().Store(out[16:20])
+		a.ToBits().RotateRight(c).BitsToInt32().Store(out[20:24])
 	}
 }
 
@@ -108,9 +108,9 @@ func funnelInt32x8(x, y []int32, counts []uint32, count uint64, out []int32) {
 	}
 	if archsimd.X86.AVX512() {
 		a := archsimd.LoadInt32x8(x)
-		c := archsimd.LoadUint32x8(counts).AsInt32x8()
-		a.RotateLeft(c).Store(out[32:40])
-		a.RotateRight(c).Store(out[40:48])
+		c := archsimd.LoadUint32x8(counts)
+		a.ToBits().RotateLeft(c).BitsToInt32().Store(out[32:40])
+		a.ToBits().RotateRight(c).BitsToInt32().Store(out[40:48])
 	}
 }
 
@@ -126,9 +126,9 @@ func funnelInt32x16(x, y []int32, counts []uint32, count uint64, out []int32) {
 	}
 	if archsimd.X86.AVX512() {
 		a := archsimd.LoadInt32x16(x)
-		c := archsimd.LoadUint32x16(counts).AsInt32x16()
-		a.RotateLeft(c).Store(out[64:80])
-		a.RotateRight(c).Store(out[80:96])
+		c := archsimd.LoadUint32x16(counts)
+		a.ToBits().RotateLeft(c).BitsToInt32().Store(out[64:80])
+		a.ToBits().RotateRight(c).BitsToInt32().Store(out[80:96])
 	}
 }
 
@@ -198,9 +198,9 @@ func funnelInt64x2(x, y []int64, counts []uint64, count uint64, out []int64) {
 	}
 	if archsimd.X86.AVX512() {
 		a := archsimd.LoadInt64x2(x)
-		c := archsimd.LoadUint64x2(counts).AsInt64x2()
-		a.RotateLeft(c).Store(out[8:10])
-		a.RotateRight(c).Store(out[10:12])
+		c := archsimd.LoadUint64x2(counts)
+		a.ToBits().RotateLeft(c).BitsToInt64().Store(out[8:10])
+		a.ToBits().RotateRight(c).BitsToInt64().Store(out[10:12])
 	}
 }
 
@@ -216,9 +216,9 @@ func funnelInt64x4(x, y []int64, counts []uint64, count uint64, out []int64) {
 	}
 	if archsimd.X86.AVX512() {
 		a := archsimd.LoadInt64x4(x)
-		c := archsimd.LoadUint64x4(counts).AsInt64x4()
-		a.RotateLeft(c).Store(out[16:20])
-		a.RotateRight(c).Store(out[20:24])
+		c := archsimd.LoadUint64x4(counts)
+		a.ToBits().RotateLeft(c).BitsToInt64().Store(out[16:20])
+		a.ToBits().RotateRight(c).BitsToInt64().Store(out[20:24])
 	}
 }
 
@@ -234,9 +234,9 @@ func funnelInt64x8(x, y []int64, counts []uint64, count uint64, out []int64) {
 	}
 	if archsimd.X86.AVX512() {
 		a := archsimd.LoadInt64x8(x)
-		c := archsimd.LoadUint64x8(counts).AsInt64x8()
-		a.RotateLeft(c).Store(out[32:40])
-		a.RotateRight(c).Store(out[40:48])
+		c := archsimd.LoadUint64x8(counts)
+		a.ToBits().RotateLeft(c).BitsToInt64().Store(out[32:40])
+		a.ToBits().RotateRight(c).BitsToInt64().Store(out[40:48])
 	}
 }
 

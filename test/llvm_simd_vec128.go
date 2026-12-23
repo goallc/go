@@ -40,7 +40,7 @@ func llvmVec128AddWithStackGrowth(x, y archsimd.Int8x16) archsimd.Int8x16 {
 
 //go:noinline
 func llvmVec128CoreIntegerOps(x, y, z archsimd.Int8x16) archsimd.Int8x16 {
-	return x.Abs().Sub(y).AndNot(z).Xor(y)
+	return x.Abs().BitsToInt8().Sub(y).AndNot(z).Xor(y)
 }
 
 //go:noinline

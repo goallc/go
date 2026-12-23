@@ -15,7 +15,7 @@ func ConvertToFloat32Float64x4(x archsimd.Float64x4) archsimd.Float32x4 {
 	if !archsimd.X86.AVX() {
 		return archsimd.Float32x4{}
 	}
-	return x.ConvertToFloat32()
+	return x.ConvertToFloat32().Lo()
 }
 
 //go:noinline
@@ -23,7 +23,7 @@ func ConvertToFloat32Float64x8(x archsimd.Float64x8) archsimd.Float32x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Float32x8{}
 	}
-	return x.ConvertToFloat32()
+	return x.ConvertToFloat32().Lo()
 }
 
 //go:noinline
@@ -55,7 +55,7 @@ func ConvertToFloat32Int64x4(x archsimd.Int64x4) archsimd.Float32x4 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Float32x4{}
 	}
-	return x.ConvertToFloat32()
+	return x.ConvertToFloat32().Lo()
 }
 
 //go:noinline
@@ -63,7 +63,7 @@ func ConvertToFloat32Int64x8(x archsimd.Int64x8) archsimd.Float32x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Float32x8{}
 	}
-	return x.ConvertToFloat32()
+	return x.ConvertToFloat32().Lo()
 }
 
 //go:noinline
@@ -95,7 +95,7 @@ func ConvertToFloat32Uint64x4(x archsimd.Uint64x4) archsimd.Float32x4 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Float32x4{}
 	}
-	return x.ConvertToFloat32()
+	return x.ConvertToFloat32().Lo()
 }
 
 //go:noinline
@@ -103,7 +103,7 @@ func ConvertToFloat32Uint64x8(x archsimd.Uint64x8) archsimd.Float32x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Float32x8{}
 	}
-	return x.ConvertToFloat32()
+	return x.ConvertToFloat32().Lo()
 }
 
 //go:noinline
@@ -111,7 +111,7 @@ func ConvertToFloat64Float32x4(x archsimd.Float32x4) archsimd.Float64x4 {
 	if !archsimd.X86.AVX() {
 		return archsimd.Float64x4{}
 	}
-	return x.ConvertToFloat64()
+	return x.Enlarge().ConvertToFloat64()
 }
 
 //go:noinline
@@ -119,7 +119,7 @@ func ConvertToFloat64Float32x8(x archsimd.Float32x8) archsimd.Float64x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Float64x8{}
 	}
-	return x.ConvertToFloat64()
+	return x.Enlarge().ConvertToFloat64()
 }
 
 //go:noinline
@@ -127,7 +127,7 @@ func ConvertToFloat64Int32x4(x archsimd.Int32x4) archsimd.Float64x4 {
 	if !archsimd.X86.AVX() {
 		return archsimd.Float64x4{}
 	}
-	return x.ConvertToFloat64()
+	return x.Enlarge().ConvertToFloat64()
 }
 
 //go:noinline
@@ -135,7 +135,7 @@ func ConvertToFloat64Int32x8(x archsimd.Int32x8) archsimd.Float64x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Float64x8{}
 	}
-	return x.ConvertToFloat64()
+	return x.Enlarge().ConvertToFloat64()
 }
 
 //go:noinline
@@ -159,7 +159,7 @@ func ConvertToFloat64Uint32x4(x archsimd.Uint32x4) archsimd.Float64x4 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Float64x4{}
 	}
-	return x.ConvertToFloat64()
+	return x.Enlarge().ConvertToFloat64()
 }
 
 //go:noinline
@@ -167,7 +167,7 @@ func ConvertToFloat64Uint32x8(x archsimd.Uint32x8) archsimd.Float64x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Float64x8{}
 	}
-	return x.ConvertToFloat64()
+	return x.Enlarge().ConvertToFloat64()
 }
 
 //go:noinline
@@ -215,7 +215,7 @@ func ConvertToInt32Float64x4(x archsimd.Float64x4) archsimd.Int32x4 {
 	if !archsimd.X86.AVX() {
 		return archsimd.Int32x4{}
 	}
-	return x.ConvertToInt32()
+	return x.ConvertToInt32().Lo()
 }
 
 //go:noinline
@@ -223,7 +223,7 @@ func ConvertToInt32Float64x8(x archsimd.Float64x8) archsimd.Int32x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int32x8{}
 	}
-	return x.ConvertToInt32()
+	return x.ConvertToInt32().Lo()
 }
 
 //go:noinline
@@ -231,7 +231,7 @@ func ConvertToInt64Float32x4(x archsimd.Float32x4) archsimd.Int64x4 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int64x4{}
 	}
-	return x.ConvertToInt64()
+	return x.Enlarge().ConvertToInt64()
 }
 
 //go:noinline
@@ -239,7 +239,7 @@ func ConvertToInt64Float32x8(x archsimd.Float32x8) archsimd.Int64x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int64x8{}
 	}
-	return x.ConvertToInt64()
+	return x.Enlarge().ConvertToInt64()
 }
 
 //go:noinline
@@ -287,7 +287,7 @@ func ConvertToUint32Float64x4(x archsimd.Float64x4) archsimd.Uint32x4 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint32x4{}
 	}
-	return x.ConvertToUint32()
+	return x.ConvertToUint32().Lo()
 }
 
 //go:noinline
@@ -295,7 +295,7 @@ func ConvertToUint32Float64x8(x archsimd.Float64x8) archsimd.Uint32x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint32x8{}
 	}
-	return x.ConvertToUint32()
+	return x.ConvertToUint32().Lo()
 }
 
 //go:noinline
@@ -303,7 +303,7 @@ func ConvertToUint64Float32x4(x archsimd.Float32x4) archsimd.Uint64x4 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint64x4{}
 	}
-	return x.ConvertToUint64()
+	return x.Enlarge().ConvertToUint64()
 }
 
 //go:noinline
@@ -311,7 +311,7 @@ func ConvertToUint64Float32x8(x archsimd.Float32x8) archsimd.Uint64x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint64x8{}
 	}
-	return x.ConvertToUint64()
+	return x.Enlarge().ConvertToUint64()
 }
 
 //go:noinline

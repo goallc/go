@@ -18,7 +18,7 @@ func ExtendToInt16Int8x16(x archsimd.Int8x16) archsimd.Int16x16 {
 	if !archsimd.X86.AVX2() {
 		return archsimd.Int16x16{}
 	}
-	return x.ExtendToInt16()
+	return x.Enlarge().ExtendToInt16()
 }
 
 func checkExtendToInt16Int8x16() {
@@ -52,7 +52,7 @@ func ExtendToUint16Uint8x32(x archsimd.Uint8x32) archsimd.Uint16x32 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint16x32{}
 	}
-	return x.ExtendToUint16()
+	return x.Enlarge().ExtendToUint16()
 }
 
 func checkExtendToUint16Uint8x32() {
@@ -86,7 +86,7 @@ func ExtendToInt32Int16x16(x archsimd.Int16x16) archsimd.Int32x16 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int32x16{}
 	}
-	return x.ExtendToInt32()
+	return x.Enlarge().ExtendToInt32()
 }
 
 func checkExtendToInt32Int16x16() {
@@ -120,7 +120,7 @@ func ExtendToUint64Uint32x4(x archsimd.Uint32x4) archsimd.Uint64x4 {
 	if !archsimd.X86.AVX2() {
 		return archsimd.Uint64x4{}
 	}
-	return x.ExtendToUint64()
+	return x.Enlarge().ExtendToUint64()
 }
 
 func checkExtendToUint64Uint32x4() {
@@ -222,7 +222,7 @@ func TruncToInt8Int16x32(x archsimd.Int16x32) archsimd.Int8x32 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int8x32{}
 	}
-	return x.TruncToInt8()
+	return x.TruncToInt8().Lo()
 }
 
 func checkTruncToInt8Int16x32() {
@@ -256,7 +256,7 @@ func TruncToUint16Uint32x8(x archsimd.Uint32x8) archsimd.Uint16x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint16x8{}
 	}
-	return x.TruncToUint16()
+	return x.TruncToUint16().Lo()
 }
 
 func checkTruncToUint16Uint32x8() {
@@ -290,7 +290,7 @@ func TruncToInt32Int64x8(x archsimd.Int64x8) archsimd.Int32x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int32x8{}
 	}
-	return x.TruncToInt32()
+	return x.TruncToInt32().Lo()
 }
 
 func checkTruncToInt32Int64x8() {

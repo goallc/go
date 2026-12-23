@@ -7,7 +7,7 @@ package main
 // The @simd512 floor covers both profiles, so no nested FMV is required.
 func init() {
 	registerDispatchFMVCase(dispatchFMVCase{
-		order: 9, name: "simd512-floor", godebug: "simd=+512",
+		order: 9, name: "simd512-floor", godebug: "simd=512",
 		width: 512, emulated: false, usedAVX2: true, usedAVX512: true,
 		support: supportAVX512,
 	})

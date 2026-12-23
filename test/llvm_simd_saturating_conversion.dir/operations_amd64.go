@@ -15,7 +15,7 @@ func SaturateToInt8Int16x16(x archsimd.Int16x16) archsimd.Int8x16 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int8x16{}
 	}
-	return x.SaturateToInt8()
+	return x.SaturateToInt8().Lo()
 }
 
 //go:noinline
@@ -23,7 +23,7 @@ func SaturateToInt8Int16x32(x archsimd.Int16x32) archsimd.Int8x32 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int8x32{}
 	}
-	return x.SaturateToInt8()
+	return x.SaturateToInt8().Lo()
 }
 
 //go:noinline
@@ -39,7 +39,7 @@ func SaturateToInt8Int32x8(x archsimd.Int32x8) archsimd.Int8x16 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int8x16{}
 	}
-	return x.SaturateToInt8()
+	return x.SaturateToInt8().Lo()
 }
 
 //go:noinline
@@ -47,7 +47,7 @@ func SaturateToInt8Int32x16(x archsimd.Int32x16) archsimd.Int8x16 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int8x16{}
 	}
-	return x.SaturateToInt8()
+	return x.SaturateToInt8().Lo().Lo()
 }
 
 //go:noinline
@@ -63,7 +63,7 @@ func SaturateToInt8Int64x4(x archsimd.Int64x4) archsimd.Int8x16 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int8x16{}
 	}
-	return x.SaturateToInt8()
+	return x.SaturateToInt8().Lo()
 }
 
 //go:noinline
@@ -71,7 +71,7 @@ func SaturateToInt8Int64x8(x archsimd.Int64x8) archsimd.Int8x16 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int8x16{}
 	}
-	return x.SaturateToInt8()
+	return x.SaturateToInt8().Lo().Lo()
 }
 
 //go:noinline
@@ -79,7 +79,7 @@ func SaturateToInt16Int32x8(x archsimd.Int32x8) archsimd.Int16x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int16x8{}
 	}
-	return x.SaturateToInt16()
+	return x.SaturateToInt16().Lo()
 }
 
 //go:noinline
@@ -87,7 +87,7 @@ func SaturateToInt16Int32x16(x archsimd.Int32x16) archsimd.Int16x16 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int16x16{}
 	}
-	return x.SaturateToInt16()
+	return x.SaturateToInt16().Lo()
 }
 
 //go:noinline
@@ -103,7 +103,7 @@ func SaturateToInt16Int64x4(x archsimd.Int64x4) archsimd.Int16x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int16x8{}
 	}
-	return x.SaturateToInt16()
+	return x.SaturateToInt16().Lo()
 }
 
 //go:noinline
@@ -111,7 +111,7 @@ func SaturateToInt16Int64x8(x archsimd.Int64x8) archsimd.Int16x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int16x8{}
 	}
-	return x.SaturateToInt16()
+	return x.SaturateToInt16().Lo().Lo()
 }
 
 //go:noinline
@@ -143,7 +143,7 @@ func SaturateToInt32Int64x4(x archsimd.Int64x4) archsimd.Int32x4 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int32x4{}
 	}
-	return x.SaturateToInt32()
+	return x.SaturateToInt32().Lo()
 }
 
 //go:noinline
@@ -151,7 +151,7 @@ func SaturateToInt32Int64x8(x archsimd.Int64x8) archsimd.Int32x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int32x8{}
 	}
-	return x.SaturateToInt32()
+	return x.SaturateToInt32().Lo()
 }
 
 //go:noinline
@@ -159,7 +159,7 @@ func SaturateToUint8Uint16x16(x archsimd.Uint16x16) archsimd.Uint8x16 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint8x16{}
 	}
-	return x.SaturateToUint8()
+	return x.SaturateToUint8().Lo()
 }
 
 //go:noinline
@@ -167,7 +167,7 @@ func SaturateToUint8Uint16x32(x archsimd.Uint16x32) archsimd.Uint8x32 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint8x32{}
 	}
-	return x.SaturateToUint8()
+	return x.SaturateToUint8().Lo()
 }
 
 //go:noinline
@@ -183,7 +183,7 @@ func SaturateToUint8Uint32x8(x archsimd.Uint32x8) archsimd.Uint8x16 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint8x16{}
 	}
-	return x.SaturateToUint8()
+	return x.SaturateToUint8().Lo()
 }
 
 //go:noinline
@@ -191,7 +191,7 @@ func SaturateToUint8Uint32x16(x archsimd.Uint32x16) archsimd.Uint8x16 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint8x16{}
 	}
-	return x.SaturateToUint8()
+	return x.SaturateToUint8().Lo().Lo()
 }
 
 //go:noinline
@@ -207,7 +207,7 @@ func SaturateToUint8Uint64x4(x archsimd.Uint64x4) archsimd.Uint8x16 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint8x16{}
 	}
-	return x.SaturateToUint8()
+	return x.SaturateToUint8().Lo()
 }
 
 //go:noinline
@@ -215,7 +215,7 @@ func SaturateToUint8Uint64x8(x archsimd.Uint64x8) archsimd.Uint8x16 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint8x16{}
 	}
-	return x.SaturateToUint8()
+	return x.SaturateToUint8().Lo().Lo()
 }
 
 //go:noinline
@@ -223,7 +223,7 @@ func SaturateToUint16Uint32x8(x archsimd.Uint32x8) archsimd.Uint16x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint16x8{}
 	}
-	return x.SaturateToUint16()
+	return x.SaturateToUint16().Lo()
 }
 
 //go:noinline
@@ -231,7 +231,7 @@ func SaturateToUint16Uint32x16(x archsimd.Uint32x16) archsimd.Uint16x16 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint16x16{}
 	}
-	return x.SaturateToUint16()
+	return x.SaturateToUint16().Lo()
 }
 
 //go:noinline
@@ -247,7 +247,7 @@ func SaturateToUint16Uint64x4(x archsimd.Uint64x4) archsimd.Uint16x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint16x8{}
 	}
-	return x.SaturateToUint16()
+	return x.SaturateToUint16().Lo()
 }
 
 //go:noinline
@@ -255,7 +255,7 @@ func SaturateToUint16Uint64x8(x archsimd.Uint64x8) archsimd.Uint16x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint16x8{}
 	}
-	return x.SaturateToUint16()
+	return x.SaturateToUint16().Lo().Lo()
 }
 
 //go:noinline
@@ -287,7 +287,7 @@ func SaturateToUint32Uint64x4(x archsimd.Uint64x4) archsimd.Uint32x4 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint32x4{}
 	}
-	return x.SaturateToUint32()
+	return x.SaturateToUint32().Lo()
 }
 
 //go:noinline
@@ -295,7 +295,7 @@ func SaturateToUint32Uint64x8(x archsimd.Uint64x8) archsimd.Uint32x8 {
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint32x8{}
 	}
-	return x.SaturateToUint32()
+	return x.SaturateToUint32().Lo()
 }
 
 func checkArch() {

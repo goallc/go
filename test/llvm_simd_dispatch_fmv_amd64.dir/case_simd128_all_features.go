@@ -7,7 +7,7 @@ package main
 // The @simd128 AVX floor combines with both FMV feature implementations.
 func init() {
 	registerDispatchFMVCase(dispatchFMVCase{
-		order: 6, name: "simd128-all-features", godebug: "simd=+128",
+		order: 6, name: "simd128-all-features", godebug: "simd=128",
 		width: 128, emulated: false, usedAVX2: true, usedAVX512: true,
 		support: supportAVX512,
 	})
