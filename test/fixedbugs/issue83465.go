@@ -31,22 +31,23 @@ func addrOf(p *span32K) uint64 {
 }
 
 // captureStackAddr keeps p live across runtime.Stack without escaping it,
-// so runtime.Stack formats p's actual stack address in the argument list.
+// so runtime.Stack formats its actual address. A two-element array is
+// stack-passed even when the backend spills live registers to local slots.
 //
 //go:noinline
-func captureStackAddr(p *uint64, buf []byte) int {
+func captureStackAddr(p [2]*uint64, buf []byte) int {
 	n := runtime.Stack(buf, false)
-	*p++
+	*p[0]++
 	return n
 }
 
 func currentStackAddr() uint64 {
 	var anchor uint64
 	buf := make([]byte, 4096)
-	n := captureStackAddr(&anchor, buf)
+	n := captureStackAddr([2]*uint64{&anchor, nil}, buf)
 	wordSink(anchor)
 	s := string(buf[:n])
-	const marker = "captureStackAddr(0x"
+	const marker = "captureStackAddr({0x"
 	i := strings.Index(s, marker)
 	if i < 0 {
 		panic("could not find stack address in:\n" + s)
