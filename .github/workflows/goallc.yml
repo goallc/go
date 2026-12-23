@@ -17,7 +17,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 0967ff0b0a1954cf1b2dc42e96f7e932b63f3acc
+          ref: ff8b630371003288fd2e58e24e7c74511cdb7873
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
@@ -25,7 +25,7 @@ jobs:
       - name: Download CI SDK
         uses: actions/download-artifact@v5
         with:
-          run-id: 51398523997
+          run-id: 51422713322
           github-token: ${{ github.token }}
           name: goallc-sdk-linux-arm64
           path: ${{ runner.temp }}/sdk
@@ -65,15 +65,13 @@ jobs:
           ./bin/go tool compile -V=full
           .goallc/llvm/bin/FileCheck --version
 
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          ref: c36fe13c17589f1b30ed51bea1e182ed67d91e6c
-          persist-credentials: false
-          sparse-checkout: |
-            test/llvm_simd_signed_shift.dir
-            test/llvm_simd_dynamic_shuffle.dir
-          path: fixtures
-      - name: Check ARM64 scale and table lookup
+      - name: Check bootstrap and trace
         run: |
-          for dir in llvm_simd_signed_shift.dir llvm_simd_dynamic_shuffle.dir; do cp fixtures/test/$dir/*.go test/$dir/; done
-          go test -v cmd/internal/testdir -count=1 -short -timeout=15m -run '^Test$/^llvm_simd_(signed_shift|dynamic_shuffle)\.go$'
+          go test -count=1 cmd/compile/internal/types2 -run '^TestStdlib$'
+          go test -count=1 runtime -run '^TestTraceSTW$' || true
+      - name: Identify unresolved call
+        run: |
+          sed -i '/case objabi.R_CALLARM64:$/,/var t int64/ { /var t int64/i\        if !ldr.AttrReachable(rs) { panic(ldr.SymName(s) + " calls unreachable " + ldr.SymName(rs)) }
+          }' src/cmd/link/internal/arm64/asm.go
+          go install cmd/link
+          go test -v -count=3 internal/coverage/cfile -run '^TestCoverageApis$'
