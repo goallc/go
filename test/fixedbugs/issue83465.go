@@ -31,22 +31,23 @@ func addrOf(p *span32K) uint64 {
 }
 
 // captureStackAddr keeps p live across runtime.Stack without escaping it,
-// so runtime.Stack formats p's actual stack address in the argument list.
+// so runtime.Stack formats its actual address. A two-element array is
+// stack-passed even when the backend spills live registers to local slots.
 //
 //go:noinline
-func captureStackAddr(p *uint64, buf []byte) int {
+func captureStackAddr(p [2]*uint64, buf []byte) int {
 	n := runtime.Stack(buf, false)
-	*p++
+	*p[0]++
 	return n
 }
 
 func currentStackAddr() uint64 {
 	var anchor uint64
 	buf := make([]byte, 4096)
-	n := captureStackAddr(&anchor, buf)
+	n := captureStackAddr([2]*uint64{&anchor, nil}, buf)
 	wordSink(anchor)
 	s := string(buf[:n])
-	const marker = "captureStackAddr(0x"
+	const marker = "captureStackAddr({0x"
 	i := strings.Index(s, marker)
 	if i < 0 {
 		panic("could not find stack address in:\n" + s)
@@ -59,15 +60,24 @@ func currentStackAddr() uint64 {
 	}
 	return v
 }
+// Keep the array address live across recursion. Otherwise scalar replacement
+// can remove the frame and turn the recursion into a loop.
+//
+//go:noinline
+func frameWord(frame *[128]uint64, index int) uint64 {
+	return frame[index&127]
+}
+
 func growStackFrames(frames int, hold <-chan struct{}, ready chan<- struct{}) uint64 {
 	var frame [128]uint64
-	frame[0] = 0x12345678
+	frame[frames&127] = 0x12345678
 	if frames > 1 {
-		return frame[0] ^ growStackFrames(frames-1, hold, ready)
+		child := growStackFrames(frames-1, hold, ready)
+		return frameWord(&frame, frames) ^ child
 	}
 	ready <- struct{}{}
 	<-hold
-	return frame[0]
+	return frameWord(&frame, frames)
 }
 func main() {
 	prev := runtime.GOMAXPROCS(1)
