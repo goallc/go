@@ -65,14 +65,17 @@ jobs:
           ./bin/go tool compile -V=full
           .goallc/llvm/bin/FileCheck --version
 
-      - name: Inspect register use in the stack observer
+      - name: Inspect dispatch wrapper boundaries
         run: |
-          GOEXPERIMENT=runtimesecret go test -c -o "$RUNNER_TEMP/secret.test" runtime/secret
-          go tool objdump -s 'secret(_test)?\.(TestGoExit|waitRangeCleared|rangeHasSecret)$' "$RUNNER_TEMP/secret.test"
-          "$RUNNER_TEMP/secret.test" -test.run '^TestGoExit$' -test.count 3 -test.v
-      - name: Inspect caller attribution
-        if: always()
-        run: |
-          go test -c -o "$RUNNER_TEMP/caller.test" src/simd/testdata/recover_test.go
-          go tool objdump -s 'callCrossPkgCaller|CallerNameInline' "$RUNNER_TEMP/caller.test"
-          "$RUNNER_TEMP/caller.test" -test.run '^TestCrossPackageCaller$' -test.v
+          export GOTMPDIR="$RUNNER_TEMP"
+          go build -o "$RUNNER_TEMP/pkg.a" -work -gcflags=-llvm-keep-ir ./src/simd/testdata/pkg
+          python3 - <<'PYTHON'
+          import os,pathlib
+          for p in pathlib.Path(os.environ["GOTMPDIR"]).rglob("*.ll"):
+              hit=False
+              for l in p.open():
+                  if l.startswith("define "):
+                      hit="CallerNameInline" in l
+                      if hit: print(p.name,l[:175])
+                  if hit and "call " in l and ("Caller" in l or "@simd" in l):print(l[:190])
+          PYTHON
