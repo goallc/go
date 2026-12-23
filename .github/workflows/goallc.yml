@@ -285,7 +285,7 @@ jobs:
           (cd "$RUNNER_TEMP/release" && cmake -E sha256sum "$archive" > "$archive.sha256")
           mkdir -p "$RUNNER_TEMP/relocated sdk"
           if [[ "$RUNNER_OS" == Windows ]]; then
-            unzip -q "$RUNNER_TEMP/release/$archive" -d "$RUNNER_TEMP/relocated sdk"
+            (cd "$RUNNER_TEMP/relocated sdk" && cmake -E tar xf "../release/$archive")
           else
             tar -xzf "$RUNNER_TEMP/release/$archive" -C "$RUNNER_TEMP/relocated sdk"
           fi
