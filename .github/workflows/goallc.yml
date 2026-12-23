@@ -61,7 +61,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 60fddea41ceb9ec5e71bb0a873c323e789242388
+          ref: b1d87a58d1b0573f94e2c4ef33cb373a380bc52a
           persist-credentials: false
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -88,12 +88,10 @@ jobs:
         run: |
           set -euo pipefail
           test "${{ inputs.publish }}" = false
-          rev='e3334db4ae5f3a3c6cc1769512ff15de44dff744'
+          rev='ca1ffa8b40fd396b9ce2c701924ddb16b0778aa7'
           test "$(gh api repos/goallc/llvm-project/pulls/200 --jq .head.sha)" = "$rev"
-          run=51358815853
-          test "$(gh api repos/goallc/go/actions/runs/$run --jq .head_sha)" = a54242f59bcdd1001c25538d0c25bbee04ae5a1d
-          darwin=51362132417
-          test "$(gh api repos/goallc/go/actions/runs/$darwin --jq .head_sha)" = dabb223cb7153e8f1b0fc366d1072a34091fea78
+          run=51377590299
+          test "$(gh api repos/goallc/go/actions/runs/$run --jq .head_sha)" = ed864d0e2752b1dbd81fb4a2ec3133271e18958d
           prefix="goallc-llvm-commit-$rev"
           echo "mode=actions" >> "$GITHUB_OUTPUT"
           echo "revision=$rev" >> "$GITHUB_OUTPUT"
@@ -101,7 +99,6 @@ jobs:
           echo "source=LLVM PR 200 $rev from Go CI $run" >> "$GITHUB_OUTPUT"
           for attempt in {1..102}; do
             if gh api repos/goallc/go/actions/runs/$run/artifacts --jq '.artifacts[] | select(.expired == false) | .name' > "$RUNNER_TEMP/artifacts"; then
-              gh api repos/goallc/go/actions/runs/$darwin/artifacts --jq '.artifacts[] | select(.expired == false) | .name' >> "$RUNNER_TEMP/artifacts" || continue
               missing=0
               for platform in "${{ inputs.platform }}"; do
                 grep -Fx "$prefix-$platform" "$RUNNER_TEMP/artifacts" || missing=1
@@ -152,7 +149,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 60fddea41ceb9ec5e71bb0a873c323e789242388
+          ref: b1d87a58d1b0573f94e2c4ef33cb373a380bc52a
           persist-credentials: false
 
       - name: Install bootstrap Go
@@ -198,7 +195,7 @@ jobs:
         uses: actions/download-artifact@v5
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ matrix.name == 'darwin-arm64' && '51362132417' || '51358815853' }}
+          run-id: 51377590299
           name: ${{ needs.llvm-payload.outputs.asset_prefix }}-${{ matrix.name }}
           path: ${{ runner.temp }}
 
@@ -499,7 +496,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 60fddea41ceb9ec5e71bb0a873c323e789242388
+          ref: b1d87a58d1b0573f94e2c4ef33cb373a380bc52a
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
