@@ -1,205 +1,78 @@
-name: GoALLC Go 1.28 CI dependencies
-on:
-  workflow_dispatch:
-    inputs:
-      test-mode:
-        type: choice
-        options: [short, long]
-        default: short
-      publish:
-        type: boolean
-        default: false
-      llvm-pr:
-        type: string
-        required: false
-
+name: Windows Go 1.28 exception stack control
+on: workflow_dispatch
 permissions:
+  actions: read
   contents: read
-
-concurrency:
-  group: goallc-llvm-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
+defaults:
+  run:
+    shell: bash
 jobs:
-  payload:
-    if: github.repository == 'goallc/go'
-    name: ${{ matrix.os }}-${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 240
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: darwin
-            arch: arm64
-            runner: macos-26
-            build_jobs: 3
-    defaults:
-      run:
-        shell: bash
+  control:
+    runs-on: windows-2025
     env:
-      LLVM_SOURCE_REVISION: e3334db4ae5f3a3c6cc1769512ff15de44dff744
-      LLVM_ARTIFACT_PREFIX: goallc-llvm-commit-e3334db4ae5f3a3c6cc1769512ff15de44dff744
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 5G
-
+      GOROOT: ${{ github.workspace }}
+      GOENV: 'off'
+      GOTOOLCHAIN: local
     steps:
-      - name: Check out LLVM source revision
+      - name: Native RC1
+        run: |
+          unset GOROOT
+          export GOTOOLCHAIN=go1.28rc1
+          go version
+          go test -short -count=3 -run '^(TestCallersDeferNilFuncPanic|TestTypeFieldReadOnly)$' runtime reflect
+        continue-on-error: true
+      - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          repository: goallc/llvm-project
-          ref: ${{ env.LLVM_SOURCE_REVISION }}
-          fetch-depth: 1
+          ref: bc308d23ef872ed92c1f0711e6b3615705ed9c52
           persist-credentials: false
 
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ccache ninja-build zstd
+      - uses: ./.github/actions/goallc-dependencies
 
-      - name: Install Darwin build dependencies
-        if: runner.os == 'macOS'
-        run: brew install ccache ninja zstd
-
-      - name: Install Windows compiler toolchain
-        if: runner.os == 'Windows'
-        run: bash llvm/utils/goallc/setup-windows-toolchain.bash
-
-      - name: Restore ccache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Download CI SDK
+        uses: actions/download-artifact@v5
         with:
-          path: ${{ env.CCACHE_DIR }}
-          key: goallc-llvm23-ci-${{ matrix.os }}-${{ matrix.arch }}-${{ env.LLVM_SOURCE_REVISION }}
-          restore-keys: |
-            goallc-llvm23-ci-${{ matrix.os }}-${{ matrix.arch }}-
+          run-id: 51364095154
+          github-token: ${{ github.token }}
+          name: goallc-sdk-windows-amd64
+          path: ${{ runner.temp }}/sdk
 
-      - name: Build installed LLVM payload
+      - name: Restore CI SDK
+        # Linux dist tests make GOROOT read-only. Keep their cache outside it.
+        env:
+          GOCACHE: ${{ runner.temp }}/go-build
         shell: bash
         run: |
           set -euo pipefail
-          asset_base="$LLVM_ARTIFACT_PREFIX-${{ matrix.os }}-${{ matrix.arch }}"
-          build_jobs='${{ matrix.build_jobs }}'
-          if [[ "$build_jobs" == auto ]]; then
-            build_jobs="$(nproc)"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP")
+            GOROOT=$(cygpath -m "$GOROOT")
+            GOCACHE=$(cygpath -m "$GOCACHE")
           fi
-          echo "Building LLVM with $build_jobs parallel jobs"
-          GOALLC_LLVM_BUILD="$RUNNER_TEMP/goallc-llvm-build" \
-          GOALLC_LLVM_INSTALL="$RUNNER_TEMP/$asset_base" \
-          GOALLC_BUILD_TYPE=Release \
-          GOALLC_LLVM_TARGETS='X86;AArch64' \
-          GOALLC_BUILD_JOBS="$build_jobs" \
-            ./llvm/utils/goallc/build-payload.bash
-
-      - name: Test core Go and GoObj LLVM support
-        shell: bash
-        run: |
-          set -euo pipefail
-          build="$RUNNER_TEMP/goallc-llvm-build"
-          tests=(
-            "$build/test/Bitcode/go-defer-summary.ll"
-            "$build/test/CodeGen/AArch64/fast-isel-statepoint-result.ll"
-            "$build/test/CodeGen/AArch64/go-callconv.ll"
-            "$build/test/CodeGen/AArch64/go-returned-tail.ll"
-            "$build/test/CodeGen/AArch64/go-tailcall-scratch.ll"
-            "$build/test/CodeGen/AArch64/sme-za-non-sibling-tailcall.ll"
-            "$build/test/CodeGen/AArch64/sme-za-tailcall-fpdiff-align.ll"
-            "$build/test/CodeGen/AArch64/swifttail-fpdiff-align.ll"
-            "$build/test/CodeGen/AArch64/tail-call-stack-args.ll"
-            "$build/test/CodeGen/AArch64/arm64ec-varargs.ll"
-            "$build/test/CodeGen/AArch64/go-fast-isel-fallback.ll"
-            "$build/test/CodeGen/AArch64/go-fast-isel-frame-address.ll"
-            "$build/test/CodeGen/AArch64/go-frame-base.mir"
-            "$build/test/CodeGen/AArch64/go-stack-byval.ll"
-            "$build/test/CodeGen/AArch64/go-statepoint-stack-args.ll"
-            "$build/test/CodeGen/AArch64/goobj-ir-config.ll"
-            "$build/test/CodeGen/AArch64/goobj-register-argument-homes.ll"
-            "$build/test/CodeGen/Generic/go-abi0-frame.ll"
-            "$build/test/CodeGen/Generic/go-argument-homes.ll"
-            "$build/test/CodeGen/Generic/go-goret.ll"
-            "$build/test/CodeGen/Generic/go-maymorestack.ll"
-            "$build/test/CodeGen/Generic/go-softfloat-abi.ll"
-            "$build/test/CodeGen/Generic/goobj-data-kinds.ll"
-            "$build/test/CodeGen/Generic/goobj-definition-relations.ll"
-            "$build/test/CodeGen/Generic/goobj-relations-invalid.ll"
-            "$build/test/CodeGen/Generic/goobj-function-boundaries.ll"
-            "$build/test/CodeGen/Generic/goobj-pic-globals.ll"
-            "$build/test/CodeGen/Generic/goobj-entry-stackmap-cfg.ll"
-            "$build/test/CodeGen/Generic/goobj-entry-stackmap-sentinel.ll"
-            "$build/test/CodeGen/Generic/goobj-memory-intrinsics.ll"
-            "$build/test/CodeGen/Generic/goobj-no-hosted-libcalls.ll"
-            "$build/test/CodeGen/Generic/goobj-stack-check-policy.ll"
-            "$build/test/CodeGen/X86/byval-overlapping-stores.ll"
-            "$build/test/CodeGen/X86/branchfolding-inlineasmbr-successor.mir"
-            "$build/test/CodeGen/X86/go-callconv.ll"
-            "$build/test/CodeGen/X86/go-abi-transition-pic.ll"
-            "$build/test/CodeGen/X86/go-stack-byval.ll"
-            "$build/test/CodeGen/X86/go-gc-write-barrier.ll"
-            "$build/test/CodeGen/X86/go-memset-inline.ll"
-            "$build/test/CodeGen/X86/go-statepoint-stack-results.ll"
-            "$build/test/CodeGen/X86/goobj-content-addressable-cycle.ll"
-            "$build/test/CodeGen/X86/goobj-filetype.ll"
-            "$build/test/CodeGen/X86/goobj-pcsp-cfg.ll"
-            "$build/test/CodeGen/X86/goobj-windows.ll"
-            "$build/test/CodeGen/X86/goobj-windows-go128.ll"
-            "$build/test/CodeGen/X86/goobj-import-references.ll"
-            "$build/test/CodeGen/X86/goobj-jump-table-boundaries.ll"
-            "$build/test/CodeGen/X86/goobj-retpoline.ll"
-            "$build/test/CodeGen/X86/retpoline.ll"
-            "$build/test/CodeGen/X86/retpoline-external.ll"
-            "$build/test/CodeGen/X86/retpoline-regparm.ll"
-            "$build/test/CodeGen/X86/goobj-marker-relocations.ll"
-            "$build/test/CodeGen/X86/goobj-marker-relocations-invalid.ll"
-            "$build/test/CodeGen/X86/goobj-keep-relocation.ll"
-            "$build/test/CodeGen/Generic/goobj-anonymous-data.ll"
-            "$build/test/CodeGen/X86/goobj-private-table-boundaries.ll"
-            "$build/test/CodeGen/X86/goobj-package-symbol-index.ll"
-            "$build/test/CodeGen/X86/goobj-package-symbol-index-invalid.ll"
-            "$build/test/CodeGen/X86/goobj-static-pic.ll"
-            "$build/test/CodeGen/X86/goobj-lexical-scopes.ll"
-            "$build/test/CodeGen/X86/goobj-weak-calls.ll"
-            "$build/test/CodeGen/X86/goobj-weak-calls-invalid.ll"
-            "$build/test/CodeGen/X86/soft-float-memops.ll"
-            "$build/test/MC/GoObj"
-            "$build/test/Transforms/PreISelIntrinsicLowering/X86/goobj-memory.ll"
-          )
-          lit="$build/bin/llvm-lit"
-          if [[ -f "$lit.py" ]]; then
-            lit="$lit.py"
+          mkdir -p "$GOCACHE"
+          tar --zstd -xf "$RUNNER_TEMP/sdk/go-build-cache.tar.zst" -C "$GOCACHE"
+          tar --zstd -xf "$RUNNER_TEMP/sdk/goallc-sdk.tar.zst"
+          mkdir -p .goallc/llvm
+          tar --zstd -xf "$RUNNER_TEMP/sdk/llvm-test-tools.tar.zst" -C .goallc/llvm
+          tar -xf "$RUNNER_TEMP/sdk/static-plugin.tar"
+          binding=src/cmd/vendor/github.com/goallc/go-llvm
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            mkdir -p "$binding/llvm"
+            cp -R .goallc/llvm/include "$binding/llvm/"
+            # Shell archive operations above use slash paths. Go's script
+            # tests compare GOCACHE with native paths emitted by go list.
+            echo "GOROOT=$(cygpath -w "$GOROOT")" >> "$GITHUB_ENV"
+            echo "GOCACHE=$(cygpath -w "$GOCACHE")" >> "$GITHUB_ENV"
+          else
+            echo "GOCACHE=$GOCACHE" >> "$GITHUB_ENV"
+            ln -sfn "$GITHUB_WORKSPACE/.goallc/llvm" "$binding/llvm"
           fi
-          python3 "$lit" -sv "${tests[@]}"
+          printf '%s\n' "$GITHUB_WORKSPACE/.goallc/llvm" > pkg/goallc-llvm-payload
+          echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
+          ./bin/go tool compile -V=full
+          .goallc/llvm/bin/FileCheck --version
 
-      - name: Validate relocatable payload
-        shell: bash
+      - name: LLVM RC1
         run: |
-          set -euo pipefail
-          asset_base="$LLVM_ARTIFACT_PREFIX-${{ matrix.os }}-${{ matrix.arch }}"
-          mkdir -p "$RUNNER_TEMP/relocated"
-          mv "$RUNNER_TEMP/$asset_base" "$RUNNER_TEMP/relocated/$asset_base"
-          bash llvm/utils/goallc/validate-payload.bash "$RUNNER_TEMP/relocated/$asset_base" "$LLVM_SOURCE_REVISION"
-
-      - name: Package payload
-        shell: bash
-        run: |
-          set -euo pipefail
-          asset_base="$LLVM_ARTIFACT_PREFIX-${{ matrix.os }}-${{ matrix.arch }}"
-          archive="$asset_base.tar.zst"
-          artifact_dir="$RUNNER_TEMP/artifact"
-          mkdir -p "$artifact_dir"
-          tar -cf - -C "$RUNNER_TEMP/relocated" "$asset_base" | zstd -T0 -o "$artifact_dir/$archive"
-          python3 llvm/utils/goallc/checksum-payload.py "$artifact_dir/$archive"
-          python3 llvm/utils/goallc/checksum-payload.py --check "$artifact_dir/$archive"
-          du -h "$artifact_dir/$archive"
-
-      - name: Upload payload
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ env.LLVM_ARTIFACT_PREFIX }}-${{ matrix.os }}-${{ matrix.arch }}
-          path: ${{ runner.temp }}/artifact/*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-
-      - name: Report ccache
-        if: always()
-        run: if command -v ccache; then ccache -s; fi
+          ./bin/go version
+          ./bin/go test -short -count=3 -run '^(TestCallersDeferNilFuncPanic|TestTypeFieldReadOnly)$' runtime reflect
