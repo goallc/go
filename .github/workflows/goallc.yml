@@ -401,6 +401,15 @@ jobs:
             bin/FileCheck* bin/llvm-config* include share/goallc/build-manifest)
           tar --zstd -cf "$RUNNER_TEMP/go-build-cache.tar.zst" -C "$GOCACHE" .
 
+      - name: Preserve the verified LLVM install for repeat bootstrap
+        if: github.event_name == 'workflow_dispatch' && inputs.test-mode == 'long'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bootstrap-llvm-${{ matrix.name }}
+          path: ${{ runner.temp }}/${{ env.LLVM_ARCHIVE }}
+          compression-level: 0
+          retention-days: 3
+
       - name: Upload CI SDK and test inputs
         if: github.event_name != 'pull_request' || runner.os == 'Linux'
         uses: actions/upload-artifact@v4
@@ -441,20 +450,20 @@ jobs:
     name: test-${{ matrix.name }}-${{ matrix.group }}
     needs: build
     runs-on: ${{ fromJSON('{"linux-amd64":"ubuntu-22.04","linux-arm64":"ubuntu-22.04-arm","darwin-arm64":"macos-15","windows-amd64":"windows-2025"}')[matrix.name] }}
-    timeout-minutes: 120
+    timeout-minutes: ${{ inputs.test-mode == 'long' && 240 || 120 }}
     strategy:
       fail-fast: false
       matrix:
         # PRs retain Linux coverage; main-branch pushes and manual release
         # qualification run the full four-platform suite.
         name: ${{ fromJSON(github.event_name == 'pull_request' && '["linux-amd64","linux-arm64"]' || '["linux-amd64","linux-arm64","darwin-arm64","windows-amd64"]') }}
-        group: [stdlib, compiler, tools, runtime]
+        group: ${{ fromJSON(inputs.test-mode == 'long' && '["stdlib","compiler","tools","runtime","bootstrap","moddeps","gocmd","repro"]' || '["stdlib","compiler","tools","runtime"]') }}
     env:
       GOROOT: ${{ github.workspace }}
       GO_BUILDER_NAME: goallc-${{ matrix.name }}
       GO_TEST_SHARDS: "1"
       GO_TEST_SHORT: ${{ github.event_name == 'workflow_dispatch' && inputs.test-mode == 'long' && 'false' || 'true' }}
-      GO_TEST_TIMEOUT_SCALE: "4"
+      GO_TEST_TIMEOUT_SCALE: ${{ contains(fromJSON('["bootstrap","gocmd","repro"]'), matrix.group) && '16' || '4' }}
       GOENV: "off"
 
     steps:
@@ -505,6 +514,34 @@ jobs:
           echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
           ./bin/go tool compile -V=full
           .goallc/llvm/bin/FileCheck --version
+
+      - name: Download repeat bootstrap inputs
+        if: matrix.group == 'bootstrap'
+        uses: actions/download-artifact@v5
+        with:
+          name: bootstrap-llvm-${{ matrix.name }}
+          path: ${{ runner.temp }}/bootstrap-llvm
+
+      - name: Prepare clean source tree for vendor comparison and bootstrap
+        if: matrix.group == 'bootstrap' || matrix.group == 'moddeps'
+        shell: bash
+        run: |
+          set -euo pipefail
+          binding=src/cmd/vendor/github.com/goallc/go-llvm
+          mkdir "$RUNNER_TEMP/binding-inputs"
+          for input in llvm libLLVMGoALLC.a libLLVMGoALLC.a.stamp; do
+            if [[ -e "$binding/$input" || -L "$binding/$input" ]]; then
+              mv "$binding/$input" "$RUNNER_TEMP/binding-inputs/"
+            fi
+          done
+          if [[ "${{ matrix.group }}" == bootstrap ]]; then
+            root="$RUNNER_TEMP/llvm-install"
+            mkdir "$root"
+            zstd -dc "$RUNNER_TEMP"/bootstrap-llvm/*.tar.zst | tar -xf - -C "$root" --strip-components=1
+            if [[ "$RUNNER_OS" == Windows ]]; then root=$(cygpath -m "$root"); fi
+            echo "GOALLC_TEST_LLVM_DIR=$root" >> "$GITHUB_ENV"
+            echo "CMAKE_BUILD_PARALLEL_LEVEL=2" >> "$GITHUB_ENV"
+          fi
 
       - name: Select dist tests
         env:

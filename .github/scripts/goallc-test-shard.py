@@ -2,12 +2,27 @@
 """Partition the complete dist test list; never maintain a second test allowlist."""
 
 import argparse
+import os
 from pathlib import Path
 
 GROUPS = ("stdlib", "compiler", "tools", "runtime")
 
 
+# A repeat bootstrap needs the full LLVM install, while moddeps needs
+# an unmodified vendor tree. Give the two slow Go CLI suites their own
+# time budgets without changing short-mode selection.
+LONG_GROUPS = {
+    "cmd/internal/bootstrap_test": "bootstrap",
+    "cmd/internal/moddeps": "moddeps",
+    "cmd/go": "gocmd",
+    "cmd/go/internal/verylongtest": "repro",
+} if os.environ.get("GO_TEST_SHORT") == "false" else {}
+GROUPS += tuple(LONG_GROUPS.values())
+
+
 def group_for(name):
+    if name in LONG_GROUPS:
+        return LONG_GROUPS[name]
     if name.startswith("cmd/internal/testdir:"):
         if name != "cmd/internal/testdir:0_1":
             raise ValueError(f"unexpected testdir shard: {name}")

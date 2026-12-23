@@ -74,8 +74,14 @@ func TestRepeatBootstrap(t *testing.T) {
 		makeScript = "make.bash"
 	}
 
+	// The temporary source overlay does not include the LLVM install.
+	var makeArgs []string
+	if llvm := os.Getenv("GOALLC_TEST_LLVM_DIR"); llvm != "" {
+		makeArgs = []string{"-llvm-dir=" + llvm, "-llvm-link=static"}
+	}
+
 	var stdout strings.Builder
-	cmd := exec.Command(filepath.Join(goroot, "src", makeScript))
+	cmd := exec.Command(filepath.Join(goroot, "src", makeScript), makeArgs...)
 	cmd.Dir = gorootSrc
 	cmd.Env = append(cmd.Environ(), "GOROOT=", "GOROOT_BOOTSTRAP="+realGoroot, "GOFIPS140=off")
 	cmd.Stderr = os.Stderr
@@ -92,7 +98,7 @@ func TestRepeatBootstrap(t *testing.T) {
 			t.Skip("GOEXPERIMENT=boringcrypto is not compatible with GOFIPS140")
 		}
 
-		cmd := exec.Command(filepath.Join(goroot, "src", makeScript))
+		cmd := exec.Command(filepath.Join(goroot, "src", makeScript), makeArgs...)
 		cmd.Dir = gorootSrc
 		cmd.Env = append(cmd.Environ(), "GOROOT=", "GOROOT_BOOTSTRAP="+realGoroot, "GOFIPS140=latest")
 		cmd.Stderr = os.Stderr
