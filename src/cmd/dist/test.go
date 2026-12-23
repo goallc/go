@@ -1155,8 +1155,11 @@ type simdGODEBUGList struct {
 // CPUs with fewer features. Which settings work depends on the CPU, so dist
 // asks for the possible settings from the test binary itself.
 func (t *tester) registerSimdGODEBUGTests() {
-	const prefix = "simd:GODEBUG="
-	if len(t.runNames) > 0 && !slices.ContainsFunc(t.runNames, func(name string) bool { return strings.HasPrefix(name, prefix) }) {
+	// Builders pass names from -list back to dist, including the diagnostic
+	// test registered when the SIMD binary could not be built or run.
+	if len(t.runNames) > 0 && !slices.ContainsFunc(t.runNames, func(name string) bool {
+		return name == "simd:list-godebugs" || strings.HasPrefix(name, "simd:GODEBUG=")
+	}) {
 		// The caller named the tests to run, as the builders do, and
 		// none of them is one of these, so don't spend time finding
 		// out what they are.
@@ -1211,6 +1214,12 @@ func (t *tester) listSimdGODEBUGs(background bool) simdGODEBUGList {
 }
 
 func (t *tester) addSimdGODEBUGTests(res simdGODEBUGList) {
+	if res.err == nil && slices.Contains(t.runNames, "simd:list-godebugs") {
+		// A transient discovery failure left the original shard list incomplete.
+		t.addTest("simd:list-godebugs", res.heading+" -list-godebugs", func(*distTest) error {
+			return fmt.Errorf("SIMD discovery now succeeds; regenerate the test list to include its variants")
+		})
+	}
 	if res.err != nil {
 		// Most likely the simd tests don't build. Report that as a
 		// failing test, rather than failing to register any tests.

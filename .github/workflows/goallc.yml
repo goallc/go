@@ -451,7 +451,6 @@ jobs:
         group: [stdlib, compiler, tools, runtime]
     env:
       GOROOT: ${{ github.workspace }}
-      GOCACHE: ${{ github.workspace }}/.go-build
       GO_BUILDER_NAME: goallc-${{ matrix.name }}
       GO_TEST_SHARDS: "1"
       GO_TEST_SHORT: ${{ github.event_name == 'workflow_dispatch' && inputs.test-mode == 'long' && 'false' || 'true' }}
@@ -473,6 +472,9 @@ jobs:
           path: ${{ runner.temp }}/sdk
 
       - name: Restore CI SDK
+        # Linux dist tests make GOROOT read-only. Keep their cache outside it.
+        env:
+          GOCACHE: ${{ runner.temp }}/go-build
         shell: bash
         run: |
           set -euo pipefail
@@ -496,6 +498,7 @@ jobs:
             echo "GOROOT=$(cygpath -w "$GOROOT")" >> "$GITHUB_ENV"
             echo "GOCACHE=$(cygpath -w "$GOCACHE")" >> "$GITHUB_ENV"
           else
+            echo "GOCACHE=$GOCACHE" >> "$GITHUB_ENV"
             ln -sfn "$GITHUB_WORKSPACE/.goallc/llvm" "$binding/llvm"
           fi
           printf '%s\n' "$GITHUB_WORKSPACE/.goallc/llvm" > pkg/goallc-llvm-payload
