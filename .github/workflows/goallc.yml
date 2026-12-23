@@ -28,7 +28,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: go128-headers-${{ inputs.platform }}-${{ github.workflow }}-${{ github.ref }}
+  group: go128-runtimeretry-${{ inputs.platform }}-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -54,7 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         name: ${{ fromJSON(format('["{0}"]', inputs.platform)) }}
-        group: [bootstrap]
+        group: [runtime]
     env:
       GOROOT: ${{ github.workspace }}
       GO_BUILDER_NAME: goallc-${{ matrix.name }}
@@ -67,7 +67,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 11662fe051ac4f1d186455983f708e920d18f650
+          ref: 02758c61a6c7f1697d84900477c61770a79c42b1
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
@@ -98,7 +98,7 @@ jobs:
           mkdir -p .goallc/llvm
           tar --zstd -xf "$RUNNER_TEMP/sdk/llvm-test-tools.tar.zst" -C .goallc/llvm
           tar -xf "$RUNNER_TEMP/sdk/static-plugin.tar"
-          git restore --source=HEAD .github/scripts/goallc-test-shard.py src/cmd/internal/bootstrap_test/reboot_test.go
+          git restore --source=HEAD .github/scripts/goallc-test-shard.py src/cmd/internal/bootstrap_test/reboot_test.go src/runtime/proc_test.go
           binding=src/cmd/vendor/github.com/goallc/go-llvm
           # go list std warns about directory symlinks under vendor.
           # Restore only the headers needed by cgo on every test host.
@@ -124,7 +124,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 51440539243
-          name: goallc-llvm-commit-7bb5a87ce948b233c47a99be04db8cd4a76d200e-${{ matrix.name }}
+          name: goallc-llvm-commit-7bb5a87ce948-${{ matrix.name }}
           path: ${{ runner.temp }}/bootstrap-llvm
 
       - name: Prepare clean source tree for vendor comparison and bootstrap
