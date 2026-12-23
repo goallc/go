@@ -57,7 +57,7 @@ func TestLLVMFunctionMemoryModelAttributes(t *testing.T) {
 					sig.Params = append(sig.Params, llvmParamSignature{ValueType: typ, Alignment: int(types.PtrSize), ByVal: true})
 				}
 				if test.result.TypeKind() != llvm.VoidTypeKind {
-					sig.Results = []llvmResultSignature{{ValueType: test.result, Alignment: 1, InMemory: true, ParamIndex: len(params)}}
+					sig.Results = []llvmResultSignature{{ValueType: test.result, HomeType: test.result, Alignment: 1, InMemory: true, ParamIndex: len(params)}}
 					params = append(params, ptr)
 				}
 				sig.Type = llvm.FunctionType(GlobalCtxt.VoidType(), params, false)

@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"internal/buildcfg"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -143,6 +144,7 @@ type llvmParamSignature struct {
 }
 
 type llvmResultSignature struct {
+	HomeType    llvm.Type
 	ValueType   llvm.Type
 	Alignment   int
 	InMemory    bool
@@ -283,6 +285,14 @@ func llvmSignature(aux *AuxCall, softFloat bool) llvmFuncSignature {
 				base.Fatalf("invalid alignment %d for stack result %d of type %v", goType.Alignment(), i, goType)
 			}
 			result.ValueType = getLLVMType(goType)
+			result.HomeType = result.ValueType
+			// Go passes SVE predicates in memory until the ABI supports
+			// predicate registers. Keep i64 for loads and stores, but
+			// describe the opaque eight-byte result home as an array so
+			// LLVM does not classify it as a general-purpose register.
+			if ints, floats := goType.Registers(); goType.IsSIMD() && goType.Size() == 8 && ints == math.MaxUint8 && floats == math.MaxUint8 {
+				result.HomeType = llvm.ArrayType(GlobalCtxt.Int8Type(), 8)
+			}
 			result.InMemory = true
 			result.Alignment = int(goType.Alignment())
 			result.ParamIndex = len(params)
@@ -387,7 +397,7 @@ func configureLLVMFunction(fn llvm.Value, sig llvmFuncSignature, cc llvm.CallCon
 		if !result.InMemory {
 			continue
 		}
-		fn.AddAttributeAtIndex(result.ParamIndex+1, llvmGoRetAttribute(result.ValueType))
+		fn.AddAttributeAtIndex(result.ParamIndex+1, llvmGoRetAttribute(result.HomeType))
 		fn.AddAttributeAtIndex(result.ParamIndex+1, llvmGoRetIndexAttribute(index))
 		fn.Param(result.ParamIndex).SetParamAlignment(result.Alignment)
 	}
@@ -417,7 +427,7 @@ func configureLLVMCall(call llvm.Value, sig llvmFuncSignature) {
 		if !result.InMemory {
 			continue
 		}
-		call.AddCallSiteAttribute(result.ParamIndex+1, llvmGoRetAttribute(result.ValueType))
+		call.AddCallSiteAttribute(result.ParamIndex+1, llvmGoRetAttribute(result.HomeType))
 		call.AddCallSiteAttribute(result.ParamIndex+1, llvmGoRetIndexAttribute(index))
 		call.SetInstrParamAlignment(result.ParamIndex+1, result.Alignment)
 	}

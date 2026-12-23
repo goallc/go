@@ -1339,7 +1339,15 @@ func TestLLVMGenericVec128Lowering(t *testing.T) {
 					t.Errorf("generic Vec128 IR does not contain %q\n%s", want, ir)
 				}
 			}
-			if strings.Contains(ir, "bitcast ") {
+			// ARM min/max use two same-width casts to set the NaN quiet bit.
+			wantCasts := 0
+			if test.op == ssaop.OpMaxFloat32x4 || test.op == ssaop.OpMinFloat64x2 {
+				wantCasts = 2
+				if !strings.Contains(ir, "@llvm.is.fpclass.") || !strings.Contains(ir, " = or <") {
+					t.Errorf("missing NaN payload handling\n%s", ir)
+				}
+			}
+			if strings.Count(ir, "bitcast ") != wantCasts {
 				t.Errorf("generic Vec128 lowering introduced a carrier bitcast\n%s", ir)
 			}
 		})
