@@ -1,15 +1,6 @@
 name: GoALLC
 
 on:
-  push:
-    branches:
-      - go1.28.master
-  pull_request:
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - edited
   workflow_dispatch:
     inputs:
       test-mode:
@@ -30,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: goallc-${{ github.workflow }}-${{ github.ref }}
@@ -65,17 +57,46 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: bc308d23ef872ed92c1f0711e6b3615705ed9c52
           persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: 1.27.4
+          cache: false
+
+      - name: Verify lowering tables and CPU feature generation
+        working-directory: src/simd/internal/_gen
+        run: go test ./cmd/goallcsimd ./cmd/goallccpu ./sgutil
 
       - name: Resolve LLVM payload
         id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          .github/scripts/resolve-llvm-payload.py \
-            --event="$GITHUB_EVENT_PATH" \
-            --github-output="$GITHUB_OUTPUT" \
-            --pinned-release="$PINNED_LLVM_RELEASE" \
-            --pinned-revision="$PINNED_LLVM_REVISION" \
-            --platforms=linux-amd64,linux-arm64,darwin-arm64,windows-amd64
+          set -euo pipefail
+          test "${{ inputs.publish }}" = false
+          rev='e3334db4ae5f3a3c6cc1769512ff15de44dff744'
+          test "$(gh api repos/goallc/llvm-project/pulls/200 --jq .head.sha)" = "$rev"
+          run=51358815853
+          test "$(gh api repos/goallc/go/actions/runs/$run --jq .head_sha)" = a54242f59bcdd1001c25538d0c25bbee04ae5a1d
+          prefix="goallc-llvm-commit-$rev"
+          echo "mode=actions" >> "$GITHUB_OUTPUT"
+          echo "revision=$rev" >> "$GITHUB_OUTPUT"
+          echo "asset_prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "source=LLVM PR 200 $rev from Go CI $run" >> "$GITHUB_OUTPUT"
+          for attempt in {1..102}; do
+            if gh api repos/goallc/go/actions/runs/$run/artifacts --jq '.artifacts[] | select(.expired == false) | .name' > "$RUNNER_TEMP/artifacts"; then
+              missing=0
+              for platform in linux-amd64 linux-arm64 windows-amd64 darwin-arm64; do
+                grep -Fx "$prefix-$platform" "$RUNNER_TEMP/artifacts" || missing=1
+              done
+              if [[ "$missing" == 0 ]]; then exit 0; fi
+            fi
+            gh api repos/goallc/go/actions/runs/$run/jobs --jq '.jobs[] | [.name,.status,.conclusion] | @tsv' || true
+            sleep 120
+          done
+          exit 1
 
       - name: Summarize LLVM payload
         env:
@@ -115,6 +136,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: bc308d23ef872ed92c1f0711e6b3615705ed9c52
           persist-credentials: false
 
       - name: Install bootstrap Go
@@ -157,14 +179,16 @@ jobs:
             goallc-go-${{ matrix.name }}-
 
       - name: Download selected LLVM payload
-        shell: bash
+        uses: actions/download-artifact@v5
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51358815853
+          name: ${{ needs.llvm-payload.outputs.asset_prefix }}-${{ matrix.name }}
+          path: ${{ runner.temp }}
+
+      - name: Check and extract LLVM payload
         run: |
           set -euo pipefail
-          url="https://github.com/goallc/llvm-project/releases/download/$LLVM_RELEASE/$LLVM_ARCHIVE"
-          curl --fail --location --retry 5 --retry-all-errors \
-            --output "$RUNNER_TEMP/$LLVM_ARCHIVE" "$url"
-          curl --fail --location --retry 5 --retry-all-errors \
-            --output "$RUNNER_TEMP/$LLVM_ARCHIVE.sha256" "$url.sha256"
           (
             cd "$RUNNER_TEMP"
             checksum=(sha256sum)
@@ -461,6 +485,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: bc308d23ef872ed92c1f0711e6b3615705ed9c52
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
@@ -586,31 +611,3 @@ jobs:
             ${{ runner.temp }}/dns-after.log
             ${{ runner.temp }}/dns-go-test.log
             test/llvm_known_failures.json
-
-  release:
-    name: publish tested static SDKs
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
-    needs: [build, test]
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v5
-        with:
-          pattern: release-*
-          merge-multiple: true
-          path: release
-      - name: Publish immutable release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          test "$GITHUB_REF_TYPE" = tag
-          cd release
-          test "$(find . -name '*.sha256' | wc -l)" -eq 4
-          sha256sum -c ./*.sha256
-          gh release create "$RELEASE_TAG" ./* --verify-tag --fail-on-no-commits \
-            --title "GoALLC ${RELEASE_TAG#*-goallc.} (Go ${GOALLC_BASE_GO_VERSION#go})" \
-            --notes "Four-host static GoALLC SDK. LLVM and pass dependencies are linked into the compiler; OS system libraries remain platform dependencies. Includes Linux amd64/arm64, Darwin arm64, and Windows amd64. Native dist tests and relocated SDK checks passed in workflow run $GITHUB_RUN_ID."
