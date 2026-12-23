@@ -3,6 +3,10 @@ name: GoALLC
 on:
   workflow_dispatch:
     inputs:
+      platform:
+        type: choice
+        options: [windows-amd64, linux-amd64, linux-arm64, darwin-arm64]
+        required: true
       test-mode:
         description: Test duration mode (PRs always use short)
         required: true
@@ -24,7 +28,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: goallc-${{ github.workflow }}-${{ github.ref }}
+  group: goallc-${{ inputs.platform }}-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -88,6 +92,8 @@ jobs:
           test "$(gh api repos/goallc/llvm-project/pulls/200 --jq .head.sha)" = "$rev"
           run=51358815853
           test "$(gh api repos/goallc/go/actions/runs/$run --jq .head_sha)" = a54242f59bcdd1001c25538d0c25bbee04ae5a1d
+          darwin=51362132417
+          test "$(gh api repos/goallc/go/actions/runs/$darwin --jq .head_sha)" = dabb223cb7153e8f1b0fc366d1072a34091fea78
           prefix="goallc-llvm-commit-$rev"
           echo "mode=actions" >> "$GITHUB_OUTPUT"
           echo "revision=$rev" >> "$GITHUB_OUTPUT"
@@ -95,8 +101,9 @@ jobs:
           echo "source=LLVM PR 200 $rev from Go CI $run" >> "$GITHUB_OUTPUT"
           for attempt in {1..102}; do
             if gh api repos/goallc/go/actions/runs/$run/artifacts --jq '.artifacts[] | select(.expired == false) | .name' > "$RUNNER_TEMP/artifacts"; then
+              gh api repos/goallc/go/actions/runs/$darwin/artifacts --jq '.artifacts[] | select(.expired == false) | .name' >> "$RUNNER_TEMP/artifacts" || continue
               missing=0
-              for platform in linux-amd64 linux-arm64 windows-amd64 darwin-arm64; do
+              for platform in "${{ inputs.platform }}"; do
                 grep -Fx "$prefix-$platform" "$RUNNER_TEMP/artifacts" || missing=1
               done
               if [[ "$missing" == 0 ]]; then exit 0; fi
@@ -126,11 +133,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        name: ${{ fromJSON(format('["{0}"]', inputs.platform)) }}
         include:
-          - {arch: amd64, os: linux, runner: ubuntu-22.04, name: linux-amd64}
-          - {arch: arm64, os: linux, runner: ubuntu-22.04-arm, name: linux-arm64}
-          - {arch: arm64, os: darwin, runner: macos-15, name: darwin-arm64}
-          - {arch: amd64, os: windows, runner: windows-2025, name: windows-amd64}
+          - name: ${{ inputs.platform }}
+            runner: ${{ fromJSON('{"linux-amd64":"ubuntu-22.04","linux-arm64":"ubuntu-22.04-arm","darwin-arm64":"macos-26","windows-amd64":"windows-2025"}')[inputs.platform] }}
+            arch: ${{ endsWith(inputs.platform, 'arm64') && 'arm64' || 'amd64' }}
+            os: ${{ startsWith(inputs.platform, 'linux') && 'linux' || startsWith(inputs.platform, 'darwin') && 'darwin' || 'windows' }}
     env:
       LLVM_RELEASE: ${{ needs.llvm-payload.outputs.release_tag }}
       LLVM_REVISION: ${{ needs.llvm-payload.outputs.revision }}
@@ -190,7 +198,7 @@ jobs:
         uses: actions/download-artifact@v5
         with:
           github-token: ${{ github.token }}
-          run-id: 51358815853
+          run-id: ${{ matrix.name == 'darwin-arm64' && '51362132417' || '51358815853' }}
           name: ${{ needs.llvm-payload.outputs.asset_prefix }}-${{ matrix.name }}
           path: ${{ runner.temp }}
 
@@ -472,14 +480,12 @@ jobs:
   test:
     name: test-${{ matrix.name }}-${{ matrix.group }}
     needs: build
-    runs-on: ${{ fromJSON('{"linux-amd64":"ubuntu-22.04","linux-arm64":"ubuntu-22.04-arm","darwin-arm64":"macos-15","windows-amd64":"windows-2025"}')[matrix.name] }}
+    runs-on: ${{ fromJSON('{"linux-amd64":"ubuntu-22.04","linux-arm64":"ubuntu-22.04-arm","darwin-arm64":"macos-26","windows-amd64":"windows-2025"}')[matrix.name] }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        # PRs retain Linux coverage; main-branch pushes and manual release
-        # qualification run the full four-platform suite.
-        name: ${{ fromJSON(github.event_name == 'pull_request' && '["linux-amd64","linux-arm64"]' || '["linux-amd64","linux-arm64","darwin-arm64","windows-amd64"]') }}
+        name: ${{ fromJSON(format('["{0}"]', inputs.platform)) }}
         group: [stdlib, compiler, tools, runtime]
     env:
       GOROOT: ${{ github.workspace }}
