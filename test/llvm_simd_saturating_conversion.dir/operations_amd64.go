@@ -119,7 +119,7 @@ func SaturateToInt16ConcatInt32x4(x archsimd.Int32x4, y archsimd.Int32x4) archsi
 	if !archsimd.X86.AVX() {
 		return archsimd.Int16x8{}
 	}
-	return x.SaturateToInt16Concat(y)
+	return x.ConcatSaturateToInt16(y)
 }
 
 //go:noinline
@@ -127,7 +127,7 @@ func SaturateToInt16ConcatGroupedInt32x8(x archsimd.Int32x8, y archsimd.Int32x8)
 	if !archsimd.X86.AVX2() {
 		return archsimd.Int16x16{}
 	}
-	return x.SaturateToInt16ConcatGrouped(y)
+	return x.ConcatSaturateToInt16Grouped(y)
 }
 
 //go:noinline
@@ -135,7 +135,7 @@ func SaturateToInt16ConcatGroupedInt32x16(x archsimd.Int32x16, y archsimd.Int32x
 	if !archsimd.X86.AVX512() {
 		return archsimd.Int16x32{}
 	}
-	return x.SaturateToInt16ConcatGrouped(y)
+	return x.ConcatSaturateToInt16Grouped(y)
 }
 
 //go:noinline
@@ -263,7 +263,7 @@ func SaturateToUint16ConcatInt32x4(x archsimd.Int32x4, y archsimd.Int32x4) archs
 	if !archsimd.X86.AVX() {
 		return archsimd.Uint16x8{}
 	}
-	return x.SaturateToUint16Concat(y)
+	return x.ConcatSaturateToUint16(y)
 }
 
 //go:noinline
@@ -271,7 +271,7 @@ func SaturateToUint16ConcatGroupedInt32x8(x archsimd.Int32x8, y archsimd.Int32x8
 	if !archsimd.X86.AVX2() {
 		return archsimd.Uint16x16{}
 	}
-	return x.SaturateToUint16ConcatGrouped(y)
+	return x.ConcatSaturateToUint16Grouped(y)
 }
 
 //go:noinline
@@ -279,7 +279,7 @@ func SaturateToUint16ConcatGroupedInt32x16(x archsimd.Int32x16, y archsimd.Int32
 	if !archsimd.X86.AVX512() {
 		return archsimd.Uint16x32{}
 	}
-	return x.SaturateToUint16ConcatGrouped(y)
+	return x.ConcatSaturateToUint16Grouped(y)
 }
 
 //go:noinline

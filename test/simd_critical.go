@@ -1,4 +1,4 @@
-// errorcheck -0 -d=ssa/critical/debug=1
+// errorcheck -0 -enablellvm=false -d=ssa/critical/debug=1
 
 //go:build goexperiment.simdstable && amd64 && !amd64.v3
 

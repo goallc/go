@@ -1,4 +1,4 @@
-// errorcheck -0 -d=ssa/cpufeatures/debug=1,ssa/rewrite_tern/debug=1
+// errorcheck -0 -enablellvm=false -d=ssa/cpufeatures/debug=1,ssa/rewrite_tern/debug=1
 
 //go:build goexperiment.simdstable && amd64
 
