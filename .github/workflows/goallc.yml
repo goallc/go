@@ -28,7 +28,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: goallc-rc1-${{ inputs.platform }}-${{ github.workflow }}-${{ github.ref }}
+  group: goallc-${{ inputs.platform }}-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -61,7 +61,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 34017525c782eb0fff85cfa2c0556461fce37462
+          ref: 0d6ecb888dc4fcd45d8ac6e9b4dc9da69365194e
           persist-credentials: false
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -149,7 +149,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 34017525c782eb0fff85cfa2c0556461fce37462
+          ref: 0d6ecb888dc4fcd45d8ac6e9b4dc9da69365194e
           persist-credentials: false
 
       - name: Install bootstrap Go
@@ -496,7 +496,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 34017525c782eb0fff85cfa2c0556461fce37462
+          ref: 0d6ecb888dc4fcd45d8ac6e9b4dc9da69365194e
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
