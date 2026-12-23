@@ -89,3 +89,16 @@ func ExportTestBroadcastLoadInt64x2(p *[2]int64) Int64x2 {
 func ExportTestBroadcastLoadFloat64x2(p *[2]float64) Float64x2 {
 	return LoadFloat64x2Array(p).broadcast1To2()
 }
+
+//go:noinline
+func (x Uint64x2) ExportTestCarrylessMultiply(imm uint8, y Uint64x2) Uint64x2 {
+	return x.carrylessMultiply(imm, y)
+}
+
+func (x Uint64x2) ExportTestCarrylessMultiply80(y Uint64x2) Uint64x2 {
+	return x.carrylessMultiply(0x80, y)
+}
+
+func (x Uint64x2) ExportTestCarrylessMultiplyFF(y Uint64x2) Uint64x2 {
+	return x.carrylessMultiply(0xff, y)
+}

@@ -203,3 +203,22 @@ Working on simdgen? Check out:
 
 1. `simdgen/ops/AddSub/*.yaml` — unifier inputs for core math operations.
 2. `simdgen/godefs.go` and `simdgen/types/operation.go` — the `Operation` model.
+
+### GoALLC lowering tables
+
+Go 1.28 generates generic operations separately for each architecture.
+GoALLC keeps its cross-architecture SSA lowering data in
+`cmd/goallcsimd/lowerings.txt`. Each line lists comma-separated generic
+opcode names sharing one encoded descriptor. Use the names from
+`cmd/compile/internal/ssa/ssaop/opGen.go` without the `Op` prefix.
+The descriptor codec in `sgutil/simd_op_data.go` records lane types, widths,
+architecture profiles and operand order. The compiler checks opcode names
+when building the generated table.
+
+From `src/simd/internal/_gen`, regenerate and verify the tables with
+
+```sh
+go run ./cmd/goallcsimd > ../../../cmd/compile/internal/ssa/simd_table.go
+go run ./cmd/goallccpu -goroot ../../../..
+go test ./cmd/goallcsimd ./cmd/goallccpu ./sgutil
+```
