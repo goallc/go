@@ -69,29 +69,10 @@ jobs:
         run: |
           export GOFLAGS=-tags=llvm23,staticllvm,goallcplugin
           cd src
-          for i in {1..6}; do
-            mkdir "$RUNNER_TEMP/c$i"
-            GOTMPDIR="$RUNNER_TEMP/c$i" go build -work -a -gcflags=internal/cpu=-llvm-keep-ir -o "$RUNNER_TEMP/c$i/cpu.a" internal/cpu
-            (cd "$RUNNER_TEMP/c$i"; find . -name '*.ll' -o -name '_go_.o' -o -name 'cpu.a' | sort | xargs sha256sum)
-          done
-          python3 - <<'PY'
-          import os,pathlib,difflib
-          root=pathlib.Path(os.environ['RUNNER_TEMP'])
-          for pattern in ['*.a.ll','*.opt.ll','_go_.o','cpu.a']:
-              files=sorted(root.glob('c[1-6]/**/'+pattern))
-              if not files: continue
-              old=files[0].read_bytes()
-              for other in files[1:]:
-                  new=other.read_bytes()
-                  if old==new: continue
-                  print(files[0],other,len(old),len(new))
-                  if pattern.endswith('ll'):
-                      print('\n'.join(list(difflib.unified_diff(old.decode().splitlines(),new.decode().splitlines(),n=1))[:24])[:2400])
-                  else:
-                      j=next((i for i,(x,y) in enumerate(zip(old,new)) if x!=y),0)
-                      print(j,old[j-30:j+75],new[j-30:j+75])
-                  break
-          PY
           pkg=vendor/golang.org/x/tools/internal/typesinternal/typeindex
-          go build -work -gcflags="$pkg=-llvm-keep-ir" -buildmode=shared -o "$RUNNER_TEMP/ty.so" "$pkg" || true
-          grep -h '^define .*Calls.func1-range1' /tmp/go-build*/export/*.opt.ll | head -20
+          export GOTMPDIR="$RUNNER_TEMP"
+          go build -work -gcflags="$pkg=-llvm-keep-ir" -buildmode=shared "$pkg" || true
+          grep -h '^define .*Calls.func1-range1' "$RUNNER_TEMP"/go-build*/export/*.opt.ll | head -20 || true
+          sed -i '/sname := ldr.SymExtname(x)/a\        if strings.Contains(sname,"Calls.func1-range1") {println("CLONE",x,ldr.SymName(x),ldr.SymVersion(x),ldr.AttrLocal(x),ldr.IsContentHashed(x),ldr.SymPkg(x))}' cmd/link/internal/ld/symtab.go
+          go install cmd/link
+          go install -buildmode=shared -pkgdir="$RUNNER_TEMP/lib" std
