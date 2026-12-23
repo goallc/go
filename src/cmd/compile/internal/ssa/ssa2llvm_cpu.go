@@ -109,9 +109,9 @@ func llvmSIMDFeatureFloor(f *Func) string {
 	if f.Config.Arch != "amd64" {
 		return ""
 	}
-	if floor, midway := llvmMidwaySIMDFeatureFloor(f); midway {
-		return floor
-	}
+	// A Midway variant can also accept fixed-width archsimd parameters.
+	// Even @simd0 must preserve YMM/ZMM register carriers at that boundary.
+	floor, _ := llvmMidwaySIMDFeatureFloor(f)
 	// Block.CPUfeatures also includes local SIMD values, such as a zero
 	// vector hoisted out of a guarded region. Those are not caller promises
 	// and must not raise the target features of fallback implementations.
@@ -133,13 +133,16 @@ func llvmSIMDFeatureFloor(f *Func) string {
 			width = max(width, abiWidth)
 		}
 	}
-	switch width {
-	case 64:
-		return goCPUProfileX86AVX512
-	case 16, 32:
+	if width > 16 {
+		required := llvmWideVectorCPUProfile(width)
+		if !llvmCPUProfileSupplies(floor, required) {
+			return required
+		}
+	}
+	if width == 16 && floor == "" {
 		return goCPUProfileX86AVX
 	}
-	return ""
+	return floor
 }
 
 // llvmWideVectorTypeWidth returns the widest fixed SIMD vector nested directly

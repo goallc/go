@@ -211,6 +211,10 @@ func TestLLVMCPUFeaturePlanWideCalls(t *testing.T) {
 func TestLLVMCPUFeaturePlanMidway(t *testing.T) {
 	llvmCPUPlanBaselineForTest(t)
 	f := llvmCPUPlanGuardedFunc(t)
+	f.f.Name = "fromArch256@simd0"
+	if got := llvmSIMDFeatureFloor(f.f); got != goCPUProfileX86AVX {
+		t.Fatalf("256-bit archsimd parameter in scalar variant needs AVX, got %q", got)
+	}
 	f.f.Name = "f@simd256"
 	p := llvmPlanCPUFeatures(f.f)
 	if p.floor != goCPUProfileX86AVX2 || len(p.profiles) != 0 || len(p.requirements) != 0 {
