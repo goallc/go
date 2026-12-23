@@ -229,7 +229,7 @@ target triple，并将公共兼容性约束与每包身份分开：
 target triple = "aarch64-apple-darwin-goobj"
 !llvm.module.flags = !{!0}
 !0 = !{i32 1, !"goobj.abi", !1} ; Error: incompatible inputs cannot link
-!1 = !{!"goallc.goobj", !"darwin", !"arm64", !"go1.27",
+!1 = !{!"goallc.goobj.go1.28", !"darwin", !"arm64", !"go1.28rc1",
        !"GOARM64", !"v8.0", !"0", !2}
 !2 = !{!"regabiwrappers", !"regabiargs"}
 !goobj.config = !{!3}
@@ -239,6 +239,11 @@ target triple = "aarch64-apple-darwin-goobj"
 `goobj.abi` 的八个字段依次是 schema、GOOS、GOARCH、Go compiler 版本、
 架构设置 key/value、shared 标志和 experiment node。LLVM 原生 module flag
 合并规则检查整个节点是否一致，不需要 LTO 自己逐字段比较。
+
+Go 1.28 使用 `goallc.goobj.go1.28` 选择 DWARF 变量缩写编号、Windows
+静态 TLS 取址和 SEH 函数相对范围表。Go 1.27 继续使用 `goallc.goobj`。
+版本字符串可包含开发版本和构建标识，因此不用于选择对象布局。
+旧版 LLVM 遇到新 schema 会在生成对象文件前报错。
 
 `!goobj.config` 的五个字段依次是 build ID、package prefix、main 标志、std
 标志和十六进制 package fingerprint。它与 imports 一样仍属于原始输入包；
