@@ -61,7 +61,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 4c010266b9b09ca7305e2e9ecadb792d70e00567
+          ref: e000fbf9bcb9e67269930e0ab393d953ee707f92
           persist-credentials: false
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -88,10 +88,10 @@ jobs:
         run: |
           set -euo pipefail
           test "${{ inputs.publish }}" = false
-          rev='6c010ddf967556d7f973e2017ee8e9511da0595d'
+          rev='0340ace4a3dffac31ab7f0458ae91145f61d99f9'
           test "$(gh api repos/goallc/llvm-project/pulls/200 --jq .head.sha)" = "$rev"
-          run=51389439845
-          test "$(gh api repos/goallc/go/actions/runs/$run --jq .head_sha)" = 207533714d174e5447eb8ca140f8d9187aefb799
+          run=51390594253
+          test "$(gh api repos/goallc/go/actions/runs/$run --jq .head_sha)" = 97593aebe0ac157a297400ce46bd41727d22f9d1
           prefix="goallc-llvm-commit-$rev"
           echo "mode=actions" >> "$GITHUB_OUTPUT"
           echo "revision=$rev" >> "$GITHUB_OUTPUT"
@@ -149,7 +149,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 4c010266b9b09ca7305e2e9ecadb792d70e00567
+          ref: e000fbf9bcb9e67269930e0ab393d953ee707f92
           persist-credentials: false
 
       - name: Install bootstrap Go
@@ -195,7 +195,7 @@ jobs:
         uses: actions/download-artifact@v5
         with:
           github-token: ${{ github.token }}
-          run-id: 51389439845
+          run-id: 51390594253
           name: ${{ needs.llvm-payload.outputs.asset_prefix }}-${{ matrix.name }}
           path: ${{ runner.temp }}
 
@@ -496,7 +496,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 4c010266b9b09ca7305e2e9ecadb792d70e00567
+          ref: e000fbf9bcb9e67269930e0ab393d953ee707f92
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
