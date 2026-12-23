@@ -74,5 +74,5 @@ jobs:
           PYTHON
           go build -o "$RUNNER_TEMP/test" -work -gcflags=-llvm-keep-ir test.go
           go tool objdump -s '^main.main$' "$RUNNER_TEMP/test" | head -40
-          find "$GOTMPDIR" -name '*.ll' -path '*/b001/*' -exec grep -HE '#dbg_label|DILocation\(line: (17|18|19),|DILabel\(' {} + |cut -c1-265|head -80
+          find "$GOTMPDIR" -name '*.ll' -exec grep -HE '#dbg_label|DILocation\(line: (17|18|19),|DILabel\(' {} + |cut -c1-265|head -80
           readelf -wi "$RUNNER_TEMP/test" |grep -E -A58 'DW_AT_name +: main.main$|DW_AT_name +: main.initialize$|DW_AT_name +: main.inlineThis$'|head -160
