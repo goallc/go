@@ -25,11 +25,11 @@ package codegen
 // LLVM-OPT: tail call goabiinternal { i64, i64 } {{%.*}}(i64 {{%.*}}, ptr nest %f)
 // LLVM-OPT-NOT: load volatile
 
-// LLVM-LABEL: define goabiinternal { i64, i64 } @codegen.callLLVMPairClosure(
+// LLVM-LABEL: define goabiinternal void @codegen.llvmAllocaLoop(
+// LLVM: alloca i64, align 8
+// LLVM: br label
 // LLVM-NOT: alloca
-// LLVM-NOT: load volatile i8
-// LLVM: {{%.*}} = load ptr, ptr %f, align 8
-// LLVM-NEXT: {{%.*}} = call goabiinternal { i64, i64 } {{%.*}}(i64 %x, ptr nest %f)
+// LLVM: ret void
 
 // LLVM-OPT-LABEL: define goabiinternal { i64, i64 } @codegen.callLLVMPairClosure(
 // LLVM-OPT-NOT: load volatile
@@ -61,11 +61,11 @@ func callLLVMNilClosure() {
 	f()
 }
 
-// LLVM-LABEL: define goabiinternal void @codegen.llvmAllocaLoop(
-// LLVM: alloca i64, align 8
-// LLVM: br label
+// LLVM-LABEL: define goabiinternal { i64, i64 } @codegen.callLLVMPairClosure(
 // LLVM-NOT: alloca
-// LLVM: ret void
+// LLVM-NOT: load volatile i8
+// LLVM: {{%.*}} = load ptr, ptr %f, align 8
+// LLVM-NEXT: {{%.*}} = call goabiinternal { i64, i64 } {{%.*}}(i64 %x, ptr nest %f)
 
 //go:noinline
 func llvmAllocaLoop(n int) {

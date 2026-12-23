@@ -24,7 +24,8 @@ type llvmVarDefMap map[string]llvmVarDefResult
 // zero undefined and let O2 return stale register contents for status.
 //
 // LLVM-LABEL: define weak goabiinternal void @"codegen.(*llvmVarDefMap).llvmVarDefZero"(
-// LLVM: call void @llvm.lifetime.start.p0(ptr
+// LLVM-NOT: call void @llvm.lifetime.start
+// LLVM: call void @llvm.memset.p0.i64(ptr align 8 %.result0, i8 0, i64 104, i1 false)
 // LLVM-NOT: call void @llvm.lifetime.start
 // LLVM-NOT: @llvm.fake.use
 // LLVM: ret void

@@ -6,10 +6,6 @@
 
 package codegen
 
-// LLVM-LABEL: define weak goabiinternal i64 @"codegen.(*llvmTailInter).dynamic"
-// LLVM-SAME: !goobj.func.info
-// LLVM: %[[INTER_CALL:[0-9]+]] = musttail call goabiinternal i64 %{{[0-9]+}}
-// LLVM-NEXT: ret i64 %[[INTER_CALL]]
 // LLVM-LABEL: define weak goabiinternal void @"codegen.(*llvmTailStack).stack"
 // LLVM-SAME: ptr goret({{.*}}) {{.*}}%[[STACK_RESULT:[A-Za-z0-9_.]+]])
 // LLVM-SAME: !goobj.func.info
@@ -21,10 +17,6 @@ package codegen
 // LLVM-SAME: !goobj.func.info
 // LLVM: %[[STATIC_CALL:[0-9]+]] = musttail call goabiinternal i64 @"codegen.(*llvmTailBase).static"
 // LLVM-NEXT: ret i64 %[[STATIC_CALL]]
-// LLVM-OPT-LABEL: define weak goabiinternal i64 @"codegen.(*llvmTailInter).dynamic"
-// LLVM-OPT-SAME: !goobj.func.info
-// LLVM-OPT: %[[INTER_OPT_CALL:[0-9]+]] = musttail call goabiinternal i64 %{{[0-9]+}}
-// LLVM-OPT-NEXT: ret i64 %[[INTER_OPT_CALL]]
 // LLVM-OPT-LABEL: define weak goabiinternal void @"codegen.(*llvmTailStack).stack"
 // LLVM-OPT-SAME: ptr goret({{.*}}) {{.*}}%[[STACK_OPT_RESULT:[A-Za-z0-9_.]+]])
 // LLVM-OPT-SAME: !goobj.func.info
@@ -36,6 +28,14 @@ package codegen
 // LLVM-OPT-SAME: !goobj.func.info
 // LLVM-OPT: %[[STATIC_OPT_CALL:[0-9]+]] = musttail call goabiinternal i64 @"codegen.(*llvmTailBase).static"
 // LLVM-OPT-NEXT: ret i64 %[[STATIC_OPT_CALL]]
+// LLVM-LABEL: define weak goabiinternal i64 @"codegen.(*llvmTailInter).dynamic"
+// LLVM-SAME: !goobj.func.info
+// LLVM: %[[INTER_CALL:[0-9]+]] = musttail call goabiinternal i64 %{{[0-9]+}}
+// LLVM-NEXT: ret i64 %[[INTER_CALL]]
+// LLVM-OPT-LABEL: define weak goabiinternal i64 @"codegen.(*llvmTailInter).dynamic"
+// LLVM-OPT-SAME: !goobj.func.info
+// LLVM-OPT: %[[INTER_OPT_CALL:[0-9]+]] = musttail call goabiinternal i64 %{{[0-9]+}}
+// LLVM-OPT-NEXT: ret i64 %[[INTER_OPT_CALL]]
 
 type llvmTailBase struct{}
 

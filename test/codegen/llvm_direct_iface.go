@@ -19,12 +19,6 @@ type llvmDirectIfaceNested struct {
 //go:noinline
 func llvmDirectIfaceSink(llvmDirectIfaceNested) {}
 
-// Extracting the data word from a constant interface may fold directly to the
-// referenced Go global. It must retain that global's symbol name.
-//
-// LLVM-LABEL: define goabiinternal void @codegen.llvmIDataConstant(
-// LLVM: store ptr @runtime.zeroVal
-
 // A direct-interface aggregate is physically one pointer in the interface
 // data word. Rebuild the logical nested aggregate before passing it through
 // the ordinary ABI call path.
@@ -52,6 +46,11 @@ type llvmIDataZero struct {
 //go:noinline
 func llvmIDataSink(...any) {}
 
+// Extracting the data word from a constant interface may fold directly to the
+// referenced Go global. It must retain that global's symbol name.
+//
+// LLVM-LABEL: define goabiinternal void @codegen.llvmIDataConstant(
+// LLVM: store ptr @runtime.zeroVal
 func llvmIDataConstant() {
 	llvmIDataSink(llvmIDataZero{})
 }

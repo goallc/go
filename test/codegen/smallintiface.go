@@ -4,7 +4,7 @@
 // LLVM-DAG: define goabiinternal { i64, ptr } @codegen.booliface()
 // LLVM-DAG: define goabiinternal { i64, ptr } @codegen.smallint8iface()
 // LLVM-DAG: define goabiinternal { i64, ptr } @codegen.smalluint8iface()
-// LLVM-DAG: getelementptr [8 x i8], ptr @runtime.staticuint64s, i64
+// LLVM-DAG: getelementptr (i8, ptr @runtime.staticuint64s, i64 2024)
 // LLVM-OPT-DAG: ret { i64, ptr } {{.*}}ptr getelementptr (i8, ptr @runtime.staticuint64s, i64 8)
 // LLVM-OPT-DAG: ret { i64, ptr } {{.*}}ptr getelementptr (i8, ptr @runtime.staticuint64s, i64 2024)
 // LLVM-OPT-DAG: ret { i64, ptr } {{.*}}ptr getelementptr (i8, ptr @runtime.staticuint64s, i64 24)

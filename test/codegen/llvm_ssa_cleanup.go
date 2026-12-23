@@ -21,26 +21,26 @@ package codegen
 // LLVM: store i64 %b,
 // LLVM: ret i64
 
-// LLVM-LABEL: define goabiinternal void @codegen.callObservedStore(
-// LLVM: store i64 %a,
-// LLVM: call goabiinternal void @codegen.observeCleanup(
-// LLVM: store i64 %b,
+// LLVM-LABEL: define goabiinternal void @codegen.fullyInitialized(
+// LLVM-NOT: @llvm.memset
 // LLVM: ret void
-
-// LLVM-LABEL: define goabiinternal void @codegen.partialZero(
-// LLVM: call void @llvm.memset{{.*}}i64 32
-// LLVM: store i64 %v,
-// LLVM: ret void
-
 // LLVM-LABEL: define goabiinternal void @codegen.overwrittenArray(
 // LLVM: icmp eq ptr %p, null
+
 // LLVM-NOT: store i64 %a,
 // LLVM-COUNT-4: store i64 %b,
 // LLVM-NOT: store
 // LLVM: ret void
 
-// LLVM-LABEL: define goabiinternal void @codegen.fullyInitialized(
-// LLVM-NOT: @llvm.memset
+// LLVM-LABEL: define goabiinternal void @codegen.callObservedStore(
+// LLVM: store i64 %a,
+// LLVM: call goabiinternal void @codegen.observeCleanup(
+// LLVM: store i64 %b,
+// LLVM: ret void
+// LLVM-LABEL: define goabiinternal void @codegen.partialZero(
+
+// LLVM: call void @llvm.memset{{.*}}i64 32
+// LLVM: store i64 %v,
 // LLVM: ret void
 
 //go:noescape

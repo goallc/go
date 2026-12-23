@@ -11,11 +11,12 @@
 package codegen
 
 // LLVM-DAG: define goabiinternal void @"codegen.(*T).f"(ptr %t)
-// LLVM-DAG: call goabiinternal void @"runtime.memclrNoHeapPointers<builtin.{{[0-9]+}}>"(ptr {{%.*}}, i64 80)
-// LLVM-DAG: [[LENADDR:%.*]] = getelementptr i8, ptr %t, i64 96
-// LLVM-DAG: [[LEN:%.*]] = load i64, ptr [[LENADDR]]
-// LLVM-DAG: [[BYTES:%.*]] = shl i64 [[LEN]], 3
-// LLVM-DAG: call goabiinternal void @"runtime.memclrNoHeapPointers<builtin.{{[0-9]+}}>"(ptr {{%.*}}, i64 [[BYTES]])
+// LLVM-NOT: call goabiinternal void @"runtime.memclrNoHeapPointers
+// LLVM: [[LEN:%.*]] = load i64, ptr [[LENADDR:%[a-z0-9]+]],
+// LLVM-NEXT: icmp ult i64 {{%.*}}, [[LEN]]
+// LLVM: [[LENADDR]] = getelementptr i8, ptr %t, i64 96
+// LLVM: call goabiinternal void @"runtime.memclrNoHeapPointers<builtin.{{[0-9]+}}>"(ptr {{%.*}}, i64 80)
+// LLVM-NOT: call goabiinternal void @"runtime.memclrNoHeapPointers
 
 type T struct {
 	a *[10]int

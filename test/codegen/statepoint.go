@@ -14,6 +14,8 @@ import "unsafe"
 // LLVM-SAME: #[[SPLITATTRS:[0-9]+]] gc "goallc"
 // LLVM-LABEL: define goabiinternal ptr @codegen.goABINoSplit(
 // LLVM-SAME: #[[NOSPLITATTRS:[0-9]+]] gc "goallc"
+// LLVM-LABEL: define goabiinternal i64 @codegen.goABIStatepointAttributes(
+// LLVM-SAME: i64 %x) #[[ATTRS:[0-9]+]] gc "goallc" {{.*}}{
 // LLVM-LABEL: define goabiinternal ptr @codegen.goPointerFromAddress(
 // LLVM: call ptr @llvm.go.pointer.from.address.p0.i64(i64 %address)
 // LLVM-LABEL: define goabiinternal i64 @codegen.goPointerAddress(
@@ -23,8 +25,6 @@ import "unsafe"
 // LLVM-LABEL: define goabiinternal ptr @codegen.goABIEntryArgs(
 // LLVM-SAME: ptr %pointer, i64 %scalar)
 // LLVM-NOT: llvm.experimental.stackmap
-// LLVM-LABEL: define goabiinternal i64 @codegen.goABIStatepointAttributes(
-// LLVM-SAME: i64 %x) #[[ATTRS:[0-9]+]] gc "goallc" {{.*}}{
 // LLVM-DAG: attributes #[[SPLITATTRS]] = { {{.*}}noinline{{.*}}"frame-pointer"="non-leaf"{{.*}} }
 // LLVM-DAG: attributes #[[NOSPLITATTRS]] = { {{.*}}noinline{{.*}}"go-nosplit"{{.*}} }
 // LLVM-DAG: attributes #[[ATTRS]] = { {{.*}}"frame-pointer"="non-leaf"{{.*}} }

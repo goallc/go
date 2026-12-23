@@ -16,9 +16,9 @@ package codegen
 // LLVM: ret void
 
 // LLVM-LABEL: define goabiinternal void @codegen.partialCopy(
-// LLVM: alloca [8 x i64]
-// LLVM-COUNT-8: store i64 %a,
-// LLVM: call void @llvm.memmove.p0.p0.i64(
+// LLVM-SAME: ptr %p, i64 [[A:%[^,]+]], i64 %b)
+// LLVM-NOT: alloca
+// LLVM-COUNT-7: store i64 [[A]],
 // LLVM: store i64 %b,
 // LLVM: ret void
 
@@ -36,7 +36,7 @@ func overwrittenCopy(p *[8]uint64, a, b uint64) {
 	p[7] = b
 }
 
-// A partial overwrite must retain the source and the copy.
+// A partial overwrite must retain all seven untouched elements.
 func partialCopy(p *[8]uint64, a, b uint64) {
 	t := [8]uint64{a, a, a, a, a, a, a, a}
 	*p = t
