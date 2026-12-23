@@ -65,17 +65,14 @@ jobs:
           ./bin/go tool compile -V=full
           .goallc/llvm/bin/FileCheck --version
 
-      - name: Inspect dispatch wrapper boundaries
+      - name: Inspect inline metadata
         run: |
           export GOTMPDIR="$RUNNER_TEMP"
-          go build -o "$RUNNER_TEMP/pkg.a" -work -gcflags=-llvm-keep-ir ./src/simd/testdata/pkg
           python3 - <<'PYTHON'
-          import os,pathlib
-          for p in pathlib.Path(os.environ["GOTMPDIR"]).rglob("*.ll"):
-              hit=False
-              for l in p.open():
-                  if l.startswith("define "):
-                      hit="CallerNameInline" in l
-                      if hit: print(p.name,l[:175])
-                  if hit and "call " in l and ("Caller" in l or "@simd" in l):print(l[:190])
+          from pathlib import Path
+          Path('test.go').write_text(Path('src/cmd/link/internal/ld/optimized_inline_test.go').read_text().split(chr(96))[1])
           PYTHON
+          go build -o "$RUNNER_TEMP/test" -work -gcflags=-llvm-keep-ir test.go
+          go tool objdump -s '^main.main$' "$RUNNER_TEMP/test" | head -40
+          find "$GOTMPDIR" -name '*.opt.ll' -exec grep -E 'main\.(inlineThis|initialize)|go.inlmark|DILocalVariable\(name: "[az]"|DILocation\(line: (17|18|19),' {} + |cut -c1-280|head -80
+          readelf -wi "$RUNNER_TEMP/test" |grep -E -A58 'DW_AT_name +: main.main$|DW_AT_name +: main.initialize$|DW_AT_name +: main.inlineThis$'|head -160
