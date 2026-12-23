@@ -5,13 +5,15 @@
 package test
 
 import (
+	"cmd/internal/archive"
+	"cmd/internal/goobj"
+	"cmd/internal/objabi"
 	"internal/buildcfg"
 	"internal/platform"
 	"internal/testenv"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 )
 
@@ -44,42 +46,60 @@ func F(x int) int {
 		t.Fatal(err)
 	}
 
-	cmd := testenv.Command(t, testenv.GoToolPath(t), "tool", "compile", "-race", "-p=main", "-S", "-o", filepath.Join(dir, "x.o"), src)
+	cmd := testenv.Command(t, testenv.GoToolPath(t), "tool", "compile", "-race", "-p=main", "-o", filepath.Join(dir, "x.o"), src)
 	outBytes, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("compile failed: %v\n%s", err, outBytes)
 	}
-	out := string(outBytes)
 
-	lines := strings.Split(out, "\n")
-	var sawInternal, sawWrapper bool
-	for i := 0; i < len(lines); i++ {
-		if !strings.HasPrefix(lines[i], "main.F STEXT") {
+	// LLVM does not emit the native -S listing. Inspect call relocations
+	// in the actual object, including both definitions of main.F.
+	f, err := os.Open(filepath.Join(dir, "x.o"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	a, err := archive.Parse(f, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawWrapper, sawInternal bool
+	for _, e := range a.Entries {
+		if e.Type != archive.EntryGoObj {
 			continue
 		}
-		end := i + 1
-		for end < len(lines) && strings.HasPrefix(lines[end], "\t") {
-			end++
+		data := make([]byte, e.Obj.Size)
+		if _, err := f.ReadAt(data, e.Obj.Offset); err != nil {
+			t.Fatal(err)
 		}
-		body := strings.Join(lines[i:end], "\n")
-		hasRace := strings.Contains(body, "runtime.racefuncenter") || strings.Contains(body, "runtime.racefuncexit")
-		if strings.Contains(body, "ABIWRAPPER") {
-			sawWrapper = true
-			if hasRace {
-				t.Errorf("main.F ABI wrapper unexpectedly instrumented:\n%s", body)
+		r := goobj.NewReaderFromBytes(data, false)
+		for i := uint32(0); i < uint32(r.NSym()+r.NHashed64def()+r.NHasheddef()+r.NNonpkgdef()); i++ {
+			s := r.Sym(i)
+			if s.Name(r) != "main.F" || objabi.SymKind(s.Type()) != objabi.STEXT {
+				continue
 			}
-		} else {
-			sawInternal = true
-			if !hasRace {
-				t.Errorf("main.F (ABIInternal) not instrumented:\n%s", body)
+			var hasRace bool
+			for _, rel := range r.Relocs(i) {
+				switch resolveObjectSym(r, rel.Sym()) {
+				case "runtime.racefuncenter", "runtime.racefuncexit":
+					hasRace = true
+				}
+			}
+			switch s.ABI() {
+			case 0:
+				sawWrapper = true
+				if hasRace {
+					t.Error("main.F ABI wrapper unexpectedly instrumented")
+				}
+			case 1:
+				sawInternal = true
+				if !hasRace {
+					t.Error("main.F (ABIInternal) not instrumented")
+				}
 			}
 		}
-		i = end - 1
 	}
-	if !sawInternal {
-		t.Fatalf("no ABIInternal assembly found for main.F:\n%s", out)
-	}
-	if !sawWrapper {
-		t.Fatalf("no ABIWRAPPER assembly found for main.F:\n%s", out)
+	if !sawWrapper || !sawInternal {
+		t.Fatalf("main.F definitions: ABI0=%v ABIInternal=%v", sawWrapper, sawInternal)
 	}
 }

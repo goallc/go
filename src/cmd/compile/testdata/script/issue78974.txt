@@ -1,14 +1,22 @@
 [!GOARCH:amd64] skip
 
 # Large static offsets are initialized dynamically.
-go tool compile -S -p=p -o ok.o ok.go
+go tool compile -enablellvm=false -S -p=p -o ok.o ok.go
 stdout 'MOVB.*p\.\.stmp_0\+1073741824\(SB\)'
 ! stderr .
 
 # Multiword constants must not straddle the static offset limit.
-go tool compile -S -p=p -o straddle.o straddle.go
+go tool compile -enablellvm=false -S -p=p -o straddle.o straddle.go
 stdout 'MOVQ.*p\.x\+1073741824\(SB\)'
 ! stderr .
+
+# GoALLC emits LLVM IR in place of the Go assembler listing.
+go tool compile -llvm-keep-ir -p=p -o okllvm.o ok.go
+grep 'getelementptr.*1073741824' okllvm.o.raw.ll
+grep 'store i8 1,' okllvm.o.raw.ll
+go tool compile -llvm-keep-ir -p=p -o straddlellvm.o straddle.go
+grep 'getelementptr.*1073741824' straddlellvm.o.raw.ll
+grep 'store i64 1,' straddlellvm.o.raw.ll
 
 # Oversized symbols fail without leaking an internal error.
 ! go tool compile -p=p -o too_large.o too_large.go

@@ -7,6 +7,8 @@ go build mycmd
 env GOARCH=386
 [GOARCH:386] env GOARCH=amd64
 env GOOS=linux
+# The cross-install target is 386, outside the LLVM GoObj target set.
+[GOARCH:386] env GOFLAGS=-gcflags=all=-enablellvm=false
 go install mycmd
 exists $GOPATH/bin/linux_$GOARCH/mycmd
 
