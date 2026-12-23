@@ -8,7 +8,7 @@ defaults:
     shell: bash
 jobs:
   control:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-22.04-arm
     env:
       GOROOT: ${{ github.workspace }}
       GOENV: 'off'
@@ -17,7 +17,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: ff8b630371003288fd2e58e24e7c74511cdb7873
+          ref: d482d5bf13cd215a5656a48265ee983acac636a2
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
@@ -25,9 +25,9 @@ jobs:
       - name: Download CI SDK
         uses: actions/download-artifact@v5
         with:
-          run-id: 51419377340
+          run-id: 51442225214
           github-token: ${{ github.token }}
-          name: goallc-sdk-linux-amd64
+          name: goallc-sdk-linux-arm64
           path: ${{ runner.temp }}/sdk
 
       - name: Restore CI SDK
@@ -65,14 +65,15 @@ jobs:
           ./bin/go tool compile -V=full
           .goallc/llvm/bin/FileCheck --version
 
-      - name: Compare CPU object files and inspect duplicate symbols
+      - name: Inspect arm64 preemption and stack traces
+        timeout-minutes: 15
         run: |
           export GOFLAGS=-tags=llvm23,staticllvm,goallcplugin
-          cd src
-          pkg=vendor/golang.org/x/tools/internal/typesinternal/typeindex
-          export GOTMPDIR="$RUNNER_TEMP"
-          go build -work -gcflags="$pkg=-llvm-keep-ir" -buildmode=shared "$pkg" || true
-          grep -h '^define .*Calls.func1-range1' "$RUNNER_TEMP"/go-build*/export/*.opt.ll | head -20 || true
-          sed -i '/sname := ldr.SymExtname(x)/a\        if strings.Contains(sname,"Calls.func1-range1") {println("CLONE",x,ldr.SymName(x),ldr.SymVersion(x),ldr.AttrLocal(x),ldr.IsContentHashed(x),ldr.SymPkg(x))}' cmd/link/internal/ld/symtab.go
-          go install cmd/link
-          go install -buildmode=shared -pkgdir="$RUNNER_TEMP/lib" std
+          go test -c -o "$RUNNER_TEMP/runtime.test" runtime
+          go tool objdump -s 'runtime_test.TestPreemptionGC.func1|runtime_test.init.func[0-9]+$' "$RUNNER_TEMP/runtime.test" > "$RUNNER_TEMP/dump"
+          grep -A38 'TEXT runtime_test.TestPreemptionGC.func1' "$RUNNER_TEMP/dump" | head -45
+          cd src/runtime
+          for i in 1 2 3; do
+            GODEBUG=gccheckmark=1,schedtrace=3000 timeout -k 8s -s QUIT 20s "$RUNNER_TEMP/runtime.test" -test.short -test.v -test.count=50 -test.run='^TestPreemptionGC$' >"$RUNNER_TEMP/log" 2>&1 || true
+            grep -E 'SCHED|^PASS$|running|stopping the world|TestPreemptionGC.func|SIGQUIT|runtime_test.init.func' "$RUNNER_TEMP/log" | head -40 || true
+          done
