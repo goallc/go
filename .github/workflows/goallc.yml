@@ -67,7 +67,15 @@ jobs:
 
       - name: Verify lowering tables and CPU feature generation
         working-directory: src/simd/internal/_gen
-        run: GOTOOLCHAIN=go1.28rc1 go test ./cmd/goallcsimd ./cmd/goallccpu ./sgutil
+        run: |
+          root="$RUNNER_TEMP/go128"
+          cp -R "$(GOTOOLCHAIN=go1.28rc1 go env GOROOT)" "$root"
+          chmod -R u+w "$root/src"
+          mv "$root/src/simd/internal/_gen" "$RUNNER_TEMP/original-gen"
+          cp -R . "$root/src/simd/internal/_gen"
+          cp "$GITHUB_WORKSPACE/src/cmd/compile/internal/ssa/simd_table.go" "$root/src/cmd/compile/internal/ssa/"
+          cd "$root/src/simd/internal/_gen"
+          GOROOT="$root" "$root/bin/go" test ./cmd/goallcsimd ./cmd/goallccpu ./sgutil
 
       - name: Resolve LLVM payload
         id: resolve
