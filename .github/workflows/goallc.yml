@@ -17,7 +17,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 0d6ecb888dc4fcd45d8ac6e9b4dc9da69365194e
+          ref: 0967ff0b0a1954cf1b2dc42e96f7e932b63f3acc
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
@@ -25,7 +25,7 @@ jobs:
       - name: Download CI SDK
         uses: actions/download-artifact@v5
         with:
-          run-id: 51381427549
+          run-id: 51398523997
           github-token: ${{ github.token }}
           name: goallc-sdk-linux-arm64
           path: ${{ runner.temp }}/sdk
@@ -65,14 +65,15 @@ jobs:
           ./bin/go tool compile -V=full
           .goallc/llvm/bin/FileCheck --version
 
-      - name: Inspect inline metadata
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: d1e689499fa2fd3d8de9cc3af15ddd012ee26e7e
+          persist-credentials: false
+          sparse-checkout: |
+            test/llvm_simd_signed_shift.dir
+            test/llvm_simd_dynamic_shuffle.dir
+          path: fixtures
+      - name: Check ARM64 scale and table lookup
         run: |
-          export GOTMPDIR="$RUNNER_TEMP"
-          python3 - <<'PYTHON'
-          from pathlib import Path
-          Path('test.go').write_text(Path('src/cmd/link/internal/ld/optimized_inline_test.go').read_text().split(chr(96))[1])
-          PYTHON
-          go build -o "$RUNNER_TEMP/test" -work -gcflags=-llvm-keep-ir test.go
-          go tool objdump -s '^main.main$' "$RUNNER_TEMP/test" | head -40
-          find "$GOTMPDIR" -name '*.ll' -exec grep -HE '#dbg_label|DILocation\(line: (17|18|19),|DILabel\(' {} + |cut -c1-265|head -80
-          readelf -wi "$RUNNER_TEMP/test" |grep -E -A58 'DW_AT_name +: main.main$|DW_AT_name +: main.initialize$|DW_AT_name +: main.inlineThis$'|head -160
+          for dir in llvm_simd_signed_shift.dir llvm_simd_dynamic_shuffle.dir; do cp fixtures/test/$dir/*.go test/$dir/; done
+          go test -v cmd/internal/testdir -count=1 -short -timeout=15m -run '^Test$/^llvm_simd_(signed_shift|dynamic_shuffle)\.go$'
