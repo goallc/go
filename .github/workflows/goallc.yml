@@ -499,16 +499,17 @@ jobs:
           tar --zstd -xf "$RUNNER_TEMP/sdk/llvm-test-tools.tar.zst" -C .goallc/llvm
           tar -xf "$RUNNER_TEMP/sdk/static-plugin.tar"
           binding=src/cmd/vendor/github.com/goallc/go-llvm
+          # go list std warns about directory symlinks under vendor.
+          # Restore only the headers needed by cgo on every test host.
+          mkdir -p "$binding/llvm"
+          cp -R .goallc/llvm/include "$binding/llvm/"
           if [[ "$RUNNER_OS" == Windows ]]; then
-            mkdir -p "$binding/llvm"
-            cp -R .goallc/llvm/include "$binding/llvm/"
             # Shell archive operations above use slash paths. Go's script
             # tests compare GOCACHE with native paths emitted by go list.
             echo "GOROOT=$(cygpath -w "$GOROOT")" >> "$GITHUB_ENV"
             echo "GOCACHE=$(cygpath -w "$GOCACHE")" >> "$GITHUB_ENV"
           else
             echo "GOCACHE=$GOCACHE" >> "$GITHUB_ENV"
-            ln -sfn "$GITHUB_WORKSPACE/.goallc/llvm" "$binding/llvm"
           fi
           printf '%s\n' "$GITHUB_WORKSPACE/.goallc/llvm" > pkg/goallc-llvm-payload
           echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
