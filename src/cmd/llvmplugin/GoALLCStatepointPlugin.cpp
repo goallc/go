@@ -170,6 +170,22 @@ static void materializeInlineMarks(Function &F) {
       Mark->eraseFromParent();
       continue;
     }
+    // If adjacent calls of the same callee were coalesced, preserve
+    // the body line from the surviving shallower instance. Otherwise
+    // the nop would mask the edge from the late inline anchor pass and
+    // attribute the caller's line to the callee in runtime.Callers.
+    if (auto *Next = Mark->getNextNode()) {
+      auto *Body = Next->getDebugLoc().get();
+      auto *Site = Loc->getInlinedAt();
+      if (Body && Body->getInlinedAt() && Site->getInlinedAt() &&
+          Body->getInlinedAt()->getInlinedAt() ==
+              Site->getInlinedAt()->getInlinedAt() &&
+          Body->getScope()->getSubprogram() == Loc->getScope()->getSubprogram())
+        Mark->setDebugLoc(DebugLoc(DILocation::get(
+            F.getContext(), Body->getLine(), Body->getColumn(),
+            Body->getScope(), Site, /*ImplicitCode=*/true,
+            Body->getAtomGroup(), Body->getAtomRank())));
+    }
     auto *Ty = Mark->getFunctionType();
     Mark->setCalledFunction(Ty, InlineAsm::get(Ty, "nop", "", true));
     Mark->setMetadata("goallc.inline.mark", nullptr);
