@@ -61,7 +61,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: b1d87a58d1b0573f94e2c4ef33cb373a380bc52a
+          ref: 2cccf7ec8c131874c5dbba6485754a461a67540d
           persist-credentials: false
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -149,7 +149,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: b1d87a58d1b0573f94e2c4ef33cb373a380bc52a
+          ref: 2cccf7ec8c131874c5dbba6485754a461a67540d
           persist-credentials: false
 
       - name: Install bootstrap Go
@@ -496,7 +496,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: b1d87a58d1b0573f94e2c4ef33cb373a380bc52a
+          ref: 2cccf7ec8c131874c5dbba6485754a461a67540d
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
