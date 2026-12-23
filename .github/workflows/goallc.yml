@@ -17,7 +17,7 @@ jobs:
       - name: Check out Go
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: bc308d23ef872ed92c1f0711e6b3615705ed9c52
+          ref: c36fe13c17589f1b30ed51bea1e182ed67d91e6c
           persist-credentials: false
 
       - uses: ./.github/actions/goallc-dependencies
@@ -25,7 +25,7 @@ jobs:
       - name: Download CI SDK
         uses: actions/download-artifact@v5
         with:
-          run-id: 51364095154
+          run-id: 51419386602
           github-token: ${{ github.token }}
           name: goallc-sdk-windows-amd64
           path: ${{ runner.temp }}/sdk
@@ -65,23 +65,19 @@ jobs:
           ./bin/go tool compile -V=full
           .goallc/llvm/bin/FileCheck --version
 
-      - name: Identify wide calls outside the AVX floor
+      - name: Inspect noescape C wrapper during forced stack growth
         run: |
           export GOTMPDIR="$(cygpath -m "$RUNNER_TEMP")"
-          ./bin/go test -work -c -x -gcflags=-llvm-keep-ir simd || true
+          X=(-{gc,asm}flags={runtime/...,reflect,sync}=-d=maymorestack=runtime.mayMoreStackMove -{gc,asm}flags=runtime/testdata/...=)
+          export GOFLAGS="${X[*]}"
+          cd src/runtime/testdata/testprogcgo
+          go build -work -gcflags=-llvm-keep-ir -o prog.exe .
+          ./prog.exe CgoEscapeWithMultiplePointers | head -20
+          go tool objdump -s 'main.(testCWithMultiplePointers|_Cfunc_add_from_multiple_pointers)' prog.exe
           python3 - <<'PYTHON'
           import os,re,pathlib
-          for p in pathlib.Path(os.environ["GOTMPDIR"]).glob("go-build*/**/*.opt.ll"):
-              print(p)
-              lines=p.read_text(errors="replace").splitlines()
-              attr={m[1]:l for l in lines if (m:=re.match(r"attributes #(\d+) =",l))}
-              fn=""
-              for l in lines:
-                  if l.startswith("define "):
-                      fn=l
-                      match=re.search(r" #(\d+)",l)
-                      flags=attr.get(match[1],"") if match else ""
-                  if fn and ("goabiinternal" in l or "goabi0" in l) and re.search(r"<(32 x i8|16 x i16|8 x (float|i32)|4 x (i64|double))>",l):
-                      print(fn[:260],l[:320],flags[:200])
-                      fn=""
+          for p in pathlib.Path(os.environ["GOTMPDIR"]).glob("go-build*/**/*.ll"):
+              for m in re.finditer(r"^define [^\n]*@[^\n]*(?:testCWithMultiplePointers|_Cfunc_add_from_multiple_pointers)\(.*?^}",p.read_text(errors="replace"),re.M|re.S):
+                  s=m[0].split("\ndefine ")[-1]
+                  if len(s)<30000: print(p,s)
           PYTHON
