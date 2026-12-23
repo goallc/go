@@ -214,6 +214,12 @@ func TestGoExit(t *testing.T) {
 	}()
 	lo := <-c
 	hi := <-c
+	// Snapshot registers before rangeHasSecret materializes secretValue
+	// for its own comparison. Otherwise the observer can put the test
+	// pattern in a register that spillRegisters is about to inspect.
+	var spillArea [64]secretType
+	n := spillRegisters(unsafe.Pointer(&spillArea))
+
 	// We want to wait until the other goroutine has finished Goexiting and
 	// cleared its stack. The send above is the last thing that goroutine does
 	// under our control; the erasure happens later, in runtime.goexit0, and
@@ -224,8 +230,6 @@ func TestGoExit(t *testing.T) {
 	// if it never comes back clean.
 	waitRangeCleared(t, lo, hi)
 
-	var spillArea [64]secretType
-	n := spillRegisters(unsafe.Pointer(&spillArea))
 	if n > unsafe.Sizeof(spillArea) {
 		t.Fatalf("spill area overrun %d\n", n)
 	}
