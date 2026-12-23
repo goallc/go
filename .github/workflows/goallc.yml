@@ -77,7 +77,7 @@ jobs:
           out="$RUNNER_TEMP/out"
           TESTGO_EXPORT_ARCHIVE=1 go list -export -f '{{if .Export}}packagefile {{.ImportPath}}={{.Export}}{{end}}' std > "$RUNNER_TEMP/importcfg"
           export GOALLC_FILECHECK="$GITHUB_WORKSPACE/.goallc/llvm/bin/FileCheck"
-          go test cmd/internal/testdir -count=1 -short -timeout=18m -run '^Test$/^codegen$/(llvm_.*|statepoint|closure|smallintiface|issue52635|spectre|interface)\.go$' > "$out/report" 2>&1 || { grep -- '--- FAIL:' "$out/report"; exit 1; }
+          go test -v cmd/internal/testdir -count=1 -short -timeout=18m -run '^Test$/^codegen$/(llvm_.*|statepoint|closure|smallintiface|issue52635|spectre|interface)\.go$' > "$out/report" 2>&1 || { grep -- '--- FAIL:' "$out/report"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -20,6 +20,8 @@ package codegen
 // LLVM: call goabiinternal i64 %
 // LLVM-SAME: (ptr
 // LLVM-SAME: i64
+// LLVM-LABEL: define goabiinternal ptr @codegen.unboxLLVMDirectIfaceArray(
+// LLVM: extractvalue { i64, ptr } %{{.*}}, 1
 // LLVM-LABEL: define weak goabiinternal i64 @codegen.llvmInterface.Double(
 // LLVM: call void @llvm.sideeffect(), !goobj.marker_reloc ![[DOUBLE_METHOD:[0-9]+]]
 // LLVM: load ptr, ptr
@@ -32,8 +34,6 @@ package codegen
 // LLVM-DAG: extractvalue [1 x ptr] %{{.*}}, 0
 // LLVM-DAG: insertvalue { i64, ptr } { i64 ptrtoint (ptr @"type:codegen.llvmDirectIfaceArray" to i64), ptr undef }, ptr %{{.*}}, 1
 // LLVM-DAG: define goabiinternal ptr @codegen.unboxLLVMDirectIfaceStruct(
-// LLVM-DAG: extractvalue { i64, ptr } %{{.*}}, 1
-// LLVM-DAG: define goabiinternal ptr @codegen.unboxLLVMDirectIfaceArray(
 // LLVM-DAG: extractvalue { i64, ptr } %{{.*}}, 1
 // LLVM-DAG: ![[USE_IFACE]] = !{ptr @"type:codegen.llvmInterfaceValue", i32 23, i64 0}
 // LLVM-DAG: ![[VALUE_METHOD]] = !{ptr @"type:codegen.llvmInterface", i32 24, i64 {{[0-9]+}}}
