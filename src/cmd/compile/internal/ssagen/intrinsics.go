@@ -2724,6 +2724,12 @@ func slicePtrLen(s *state, slice *ssa.Value) (ptr, length *ssa.Value) {
 func sveLoadWhole() intrinsicBuilder {
 	return func(s *state, n *ir.CallExpr, args []*ssa.Value) *ssa.Value {
 		ptr, _ := slicePtrLen(s, args[0])
+		if base.Flag.EnableLLVM {
+			// The LLVM carrier is 32 bytes, but the slice may contain only VL.
+			vl := s.newValue0(ssaop.OpScalableVectorLen, types.Types[types.TINT])
+			mask := s.newValue1(ssaop.OpCount8s, types.TypeMask, vl)
+			return s.newValue3(ssaop.OpLoadMasked8, n.Type(), ptr, mask, s.mem())
+		}
 		return s.newValue2(ssaop.OpLoad, n.Type(), ptr, s.mem())
 	}
 }
@@ -2733,6 +2739,13 @@ func sveLoadWhole() intrinsicBuilder {
 func sveStoreWhole() intrinsicBuilder {
 	return func(s *state, n *ir.CallExpr, args []*ssa.Value) *ssa.Value {
 		ptr, _ := slicePtrLen(s, args[1])
+		if base.Flag.EnableLLVM {
+			// The LLVM carrier is 32 bytes, but the slice may contain only VL.
+			vl := s.newValue0(ssaop.OpScalableVectorLen, types.Types[types.TINT])
+			mask := s.newValue1(ssaop.OpCount8s, types.TypeMask, vl)
+			s.vars[memVar] = s.newValue4A(ssaop.OpStoreMasked8, types.TypeMem, args[0].Type, ptr, mask, args[0], s.mem())
+			return nil
+		}
 		s.vars[memVar] = s.newValue3A(ssaop.OpStore, types.TypeMem, args[0].Type, ptr, args[0], s.mem())
 		return nil
 	}
