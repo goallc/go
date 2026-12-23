@@ -50,8 +50,8 @@ jobs:
       run:
         shell: bash
     env:
-      LLVM_SOURCE_REVISION: 89e815d3c2c49e36a6ab1cc5577a0fcc83220916
-      LLVM_ARTIFACT_PREFIX: goallc-llvm-commit-89e815d3c2c49e36a6ab1cc5577a0fcc83220916
+      LLVM_SOURCE_REVISION: 7df49a9d97fc1c1a74d396eaea35365050d89860
+      LLVM_ARTIFACT_PREFIX: goallc-llvm-commit-7df49a9d97fc1c1a74d396eaea35365050d89860
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 5G
 
@@ -153,6 +153,7 @@ jobs:
             "$build/test/CodeGen/X86/goobj-filetype.ll"
             "$build/test/CodeGen/X86/goobj-pcsp-cfg.ll"
             "$build/test/CodeGen/X86/goobj-windows.ll"
+            "$build/test/CodeGen/X86/goobj-function-arginfo.ll"
             "$build/test/CodeGen/X86/goobj-windows-go128.ll"
             "$build/test/CodeGen/X86/goobj-import-references.ll"
             "$build/test/CodeGen/X86/goobj-jump-table-boundaries.ll"
