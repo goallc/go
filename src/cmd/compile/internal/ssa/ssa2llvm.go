@@ -1666,7 +1666,7 @@ func llvmAMD64ByteVectorType() llvm.Type {
 // values whose Go SSA type has intentionally forgotten that shape need this
 // carrier.
 func llvmSIMDCarrierType(typ *types.Type) llvm.Type {
-	if typ == types.TypeMask {
+	if typ == types.TypeMask || typ.IsSIMD() && typ.Size() == 8 {
 		return GlobalCtxt.Int64Type()
 	}
 	switch size := typ.Size(); size {
@@ -3765,6 +3765,14 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 	var lVal llvm.Value
 	arg0 := func() llvm.Value { return lfc.GenLV(v.Args[0]) }
 	arg1 := func() llvm.Value { return lfc.GenLV(v.Args[1]) }
+	if lfc.F != nil && lfc.F.Config != nil && lfc.F.Config.Arch == "arm64" && v.Type != nil &&
+		(v.Type.IsSIMD() || len(v.Args) != 0 && v.Args[0].Type != nil && v.Args[0].Type.IsSIMD() ||
+			v.Op == ssaop.OpScalableVectorLen || v.Op == ssaop.OpStoreMasked8) {
+		if result, ok := lfc.lowerSVE(v); ok {
+			lfc.Vs[v.ID] = result
+			return result
+		}
+	}
 	if generated, ok := lfc.lowerGeneratedSIMD(v); ok {
 		lfc.Vs[v.ID] = generated
 		return generated
@@ -4018,7 +4026,11 @@ func (lfc *LLVMFuncContext) genLV(v *Value, restoreBuilder bool) llvm.Value {
 		case ssaop.OpEqualVecFloat64x2, ssaop.OpEqualVecFloat64x4, ssaop.OpEqualVecFloat64x8:
 			elem, bits = GlobalCtxt.DoubleType(), 64
 		}
-		x, y := lfc.simdLaneOperands(v, elem, int(v.Args[0].Type.Size())*8/bits)
+		// Equality returns a scalar bool. Derive the lane count from the
+		// operands, not the result width used by lane-wise arithmetic.
+		vec := llvm.VectorType(elem, int(v.Args[0].Type.Size())*8/bits)
+		x := lfc.simdValueAs(v, v.Args[0], vec, ".x")
+		y := lfc.simdValueAs(v, v.Args[1], vec, ".y")
 		eq := lfc.b.CreateFCmp(llvm.FloatOEQ, x, y, v.String()+".lanes")
 		fn := getLLVMIntrinsicDeclaration("llvm.vector.reduce.and", eq.Type())
 		lVal = lfc.b.CreateCall(fn.GlobalValueType(), fn, []llvm.Value{eq}, v.String())

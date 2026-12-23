@@ -59,3 +59,37 @@ func TestLLVMSIMDMaskedMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestLLVMSVEActiveLanes(t *testing.T) {
+	oldTypes, oldModule := type2lTypes, CurrentModule
+	type2lTypes = make(map[*types.Type]llvm.Type)
+	defer func() { type2lTypes, CurrentModule = oldTypes, oldModule }()
+	m := GlobalCtxt.NewModule("sve")
+	CurrentModule = m
+	b := GlobalCtxt.NewBuilder()
+	defer m.Dispose()
+	defer b.Dispose()
+	vec := types.TypeVec256
+	fn := llvm.AddFunction(m, "active", llvm.FunctionType(GlobalCtxt.VoidType(), []llvm.Type{GlobalCtxt.PointerType(0), getLLVMType(vec)}, false))
+	b.SetInsertPointAtEnd(llvm.AddBasicBlock(fn, "entry"))
+	ctx := &LLVMFuncContext{F: &Func{Config: &Config{Arch: "arm64"}}, Vs: map[ID]llvm.Value{1: fn.Param(0), 2: fn.Param(1)}, b: b}
+	addr := &Value{ID: 1, Op: ssaop.OpArg, Type: types.NewPtr(vec)}
+	x := &Value{ID: 2, Op: ssaop.OpArg, Type: vec}
+	mem := &Value{ID: 3, Op: ssaop.OpInitMem, Type: types.TypeMem}
+	active := &Value{ID: 4, Op: ssaop.OpMask8sAllTrue, Type: types.TypeMask}
+	y := &Value{ID: 5, Op: ssaop.OpLoadMasked8, Type: vec, Args: []*Value{addr, active, mem}}
+	hi := &Value{ID: 6, Op: ssaop.OpInterleaveHiInt8s, Type: vec, Args: []*Value{x, y}}
+	cmp := &Value{ID: 7, Op: ssaop.OpEqualFloat32s, Type: types.TypeMask, Args: []*Value{x, y}}
+	sel := &Value{ID: 8, Op: ssaop.OpIfElseFloat32s, Type: vec, Args: []*Value{hi, cmp, y}}
+	ctx.GenLV(&Value{ID: 9, Op: ssaop.OpStoreMasked8, Type: types.TypeMem, Aux: vec, Args: []*Value{addr, active, sel, mem}})
+	b.CreateRetVoid()
+	if err := llvm.VerifyModule(m, llvm.ReturnStatusAction); err != nil {
+		t.Fatal(err)
+	}
+	ir := m.String()
+	for _, want := range []string{"0x04bf5020", "llvm.masked.load.", "llvm.masked.store.", "fcmp oeq", "shufflevector"} {
+		if !strings.Contains(ir, want) {
+			t.Fatalf("missing %s in SVE lowering:\n%s", want, ir)
+		}
+	}
+}
