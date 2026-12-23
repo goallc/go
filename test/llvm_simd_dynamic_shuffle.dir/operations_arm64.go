@@ -8,7 +8,7 @@ import "simd/archsimd"
 
 //go:noinline
 func dynamicLookupOrZeroInt8x16(x, y archsimd.Int8x16, indices archsimd.Int8x16) archsimd.Int8x16 {
-	return x.LookupOrZero(indices)
+	return x.LookupOrZero(indices.ToBits())
 }
 
 //go:noinline
